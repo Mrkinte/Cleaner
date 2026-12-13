@@ -335,13 +335,14 @@ func (m *Manager) ClearArchives() (ClearResult, error) {
 }
 
 // payloadRootFor 按"同设备就近"决定隔离负载的落点，
-// 保证 os.Rename 不会跨设备。
+// 保证 os.Rename 不会跨设备。数据目录与目标不同设备时，
+// 退回到目标所在分区的挂载点，根分区落点为 /.cleaner-quarantine。
 func (m *Manager) payloadRootFor(path string) string {
 	if dev, err := deviceOf(path); err == nil && dev == m.dataDev {
 		return m.Payload
 	}
 	mount := mountPointOf(path)
-	if mount == "" || mount == "/" {
+	if mount == "" {
 		return m.Payload
 	}
 	return filepath.Join(mount, payloadDirName)

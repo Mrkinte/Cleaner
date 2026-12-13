@@ -3,12 +3,15 @@ import { computed, onMounted, ref } from "vue";
 import { useMessage } from "naive-ui";
 import { ArchiveOutline, RefreshOutline } from "@vicons/ionicons5";
 import { api } from "@/api/client";
+import FailureDialog from "@/components/FailureDialog.vue";
 import { formatBytes, formatTime } from "@/utils/format";
-import type { Batch, BatchStatus } from "@/types";
+import type { Batch, BatchStatus, FailureInfo } from "@/types";
 
 const notice = useMessage();
 const batches = ref<Batch[]>([]);
 const loading = ref(false);
+const failures = ref<FailureInfo[]>([]);
+const failureVisible = ref(false);
 
 const statusText: Record<BatchStatus, string> = {
   active: "已隔离",
@@ -39,6 +42,18 @@ function canRestore(batch: Batch) {
 
 function canPurge(batch: Batch) {
   return canRestore(batch);
+}
+
+function failedEntries(batch: Batch) {
+  return batch.entries.filter((entry) => entry.status === "failed");
+}
+
+function showFailures(batch: Batch) {
+  failures.value = failedEntries(batch).map((entry) => ({
+    path: entry.originalPath,
+    reason: entry.error || "未知原因",
+  }));
+  failureVisible.value = failures.value.length > 0;
 }
 
 function canDeleteRecord(batch: Batch) {
@@ -145,6 +160,15 @@ onMounted(load);
                 {{ statusText[batch.status] }}
               </n-tag>
               <n-text>{{ batch.id }}</n-text>
+              <n-button
+                v-if="failedEntries(batch).length"
+                text
+                type="error"
+                size="small"
+                @click="showFailures(batch)"
+              >
+                {{ failedEntries(batch).length }} 项未删除
+              </n-button>
             </n-flex>
             <n-text depth="3">
               {{ batch.entries.length }} 项 · 共
@@ -196,4 +220,6 @@ onMounted(load);
       </template>
     </n-empty>
   </n-card>
+
+  <FailureDialog v-model:show="failureVisible" :items="failures" />
 </template>

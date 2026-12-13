@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, watch } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { useDialog, useMessage } from "naive-ui";
 import {
@@ -8,14 +8,18 @@ import {
   RefreshOutline,
 } from "@vicons/ionicons5";
 import { api } from "@/api/client";
+import FailureDialog from "@/components/FailureDialog.vue";
 import { useScanStore } from "@/stores/scan";
 import { formatBytes } from "@/utils/format";
-import type { Item } from "@/types";
+import type { FailureInfo, Item } from "@/types";
 
 const store = useScanStore();
 const { running, percent, message, error, report } = storeToRefs(store);
 const notice = useMessage();
 const dialog = useDialog();
+
+const failures = ref<FailureInfo[]>([]);
+const failureVisible = ref(false);
 
 const groups = [
   { key: "app", title: "应用文件", categories: ["@appdata", "app"] },
@@ -92,9 +96,18 @@ function clean() {
           (entry) => entry.status === "moved",
         ).length;
         notice.success(`已移入隔离区 ${moved} 项`);
-        if ((result.problems ?? []).length > 0) {
-          notice.warning(`${result.problems.length} 项被安全守卫拒绝`);
-        }
+
+        failures.value = [
+          ...(result.batch.entries ?? [])
+            .filter((entry) => entry.status === "failed")
+            .map((entry) => ({
+              path: entry.originalPath,
+              reason: entry.error || "未知原因",
+            })),
+          ...(result.problems ?? []),
+        ];
+        failureVisible.value = failures.value.length > 0;
+
         await store.start();
       } catch (e) {
         notice.error(e instanceof Error ? e.message : String(e));
@@ -246,4 +259,6 @@ onMounted(() => {
       </n-collapse>
     </n-flex>
   </n-card>
+
+  <FailureDialog v-model:show="failureVisible" :items="failures" />
 </template>

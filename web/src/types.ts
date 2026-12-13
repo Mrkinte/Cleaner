@@ -157,6 +157,11 @@ export interface CleanupProblem {
   reason: string
 }
 
+export interface FailureInfo {
+  path: string
+  reason: string
+}
+
 export interface CleanupResult {
   batch: Batch
   problems: CleanupProblem[]

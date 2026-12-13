@@ -1,8 +1,8 @@
 // Package quarantine 实现可撤销的删除：目标被原子重命名进隔离区而非直接删除，
 // 保留元数据以便还原，超过保留期后由过期任务释放。
 //
-// 隔离负载按设备就近放置：根分区使用 DataDir/payload，
-// 其他分区使用 <挂载点>/.cleaner-quarantine。批次元数据统一存放在 DataDir/batches。
+// 隔离负载按设备就近放置：数据目录与目标同设备时使用 DataDir/payload，
+// 否则使用 <挂载点>/.cleaner-quarantine。批次元数据统一存放在 DataDir/batches。
 package quarantine
 
 import (
