@@ -1,0 +1,789 @@
+// Package httpapi 提供面向浏览器的 HTTP 接口与前端静态资源托管。
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/marjin/cleaner/internal/config"
+	"github.com/marjin/cleaner/internal/fnos"
+	"github.com/marjin/cleaner/internal/model"
+	"github.com/marjin/cleaner/internal/platform"
+	"github.com/marjin/cleaner/internal/quarantine"
+	"github.com/marjin/cleaner/internal/scan"
+	"github.com/marjin/cleaner/internal/store"
+	"github.com/marjin/cleaner/internal/task"
+	"github.com/marjin/cleaner/internal/update"
+)
+
+// hexColorPattern 是主题色的合法格式。
+var hexColorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+// Server 聚合 HTTP 层所需依赖。
+type Server struct {
+	Config     *config.Holder
+	ConfigPath string
+	Scanner    *scan.Scanner
+	Store      store.Store
+	Tasks      *task.Manager
+	Assets     fs.FS
+	Layout     fnos.Layout
+	Trash      fnos.Trash
+	Docker     *fnos.Docker
+	Junk       fnos.Junk
+	Quarantine *quarantine.Manager
+	Update     *update.Service
+	Version    string
+	// BasePath 是反向代理前缀，例如 /app/cleaner；为空时按根路径服务。
+	BasePath string
+	// GatewayAuth 启用飞牛统一网关鉴权，要求请求携带管理员身份 Header。
+	GatewayAuth bool
+
+	junkMu     sync.RWMutex
+	junkReport *model.JunkReport
+}
+
+func (s *Server) cfg() config.Config {
+	return s.Config.Get()
+}
+
+// Handler 构建路由表。
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/health", s.handleHealth)
+	mux.HandleFunc("GET /api/update/check", s.handleUpdateCheck)
+	mux.HandleFunc("GET /api/system", s.handleSystem)
+	mux.HandleFunc("GET /api/config", s.handleConfig)
+	mux.HandleFunc("PUT /api/config", s.handleConfigUpdate)
+	mux.HandleFunc("GET /api/apps", s.handleApps)
+	mux.HandleFunc("GET /api/scans", s.handleScanList)
+	mux.HandleFunc("POST /api/scan", s.handleScanStart)
+	mux.HandleFunc("GET /api/scans/{id}", s.handleScanGet)
+	mux.HandleFunc("GET /api/scans/{id}/events", s.handleScanEvents)
+	mux.HandleFunc("POST /api/cleanup", s.handleCleanup)
+	mux.HandleFunc("POST /api/trash/purge", s.handleTrashPurge)
+	mux.HandleFunc("POST /api/docker/prune", s.handleDockerPrune)
+	mux.HandleFunc("POST /api/junk/scan", s.handleJunkScan)
+	mux.HandleFunc("GET /api/junk", s.handleJunkGet)
+	mux.HandleFunc("POST /api/junk/delete", s.handleJunkDelete)
+	mux.HandleFunc("GET /api/batches", s.handleBatchList)
+	mux.HandleFunc("DELETE /api/batches", s.handleBatchClear)
+	mux.HandleFunc("GET /api/batches/{id}", s.handleBatchGet)
+	mux.HandleFunc("POST /api/batches/{id}/restore", s.handleBatchRestore)
+	mux.HandleFunc("POST /api/batches/{id}/purge", s.handleBatchPurge)
+	mux.HandleFunc("DELETE /api/batches/{id}", s.handleBatchDelete)
+	mux.Handle("/", s.spaHandler())
+
+	var handler http.Handler = mux
+	if base := strings.TrimSuffix(s.basePath(), "/"); base != "" {
+		handler = withBasePath(base, handler)
+	}
+	if s.GatewayAuth {
+		handler = withGatewayAuth(handler)
+	}
+	return withHeaders(handler)
+}
+
+// basePath 返回带结尾斜杠的前缀，根路径固定为 "/"。
+func (s *Server) basePath() string {
+	path := strings.TrimSpace(s.BasePath)
+	if path == "" || path == "/" {
+		return "/"
+	}
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	return strings.TrimSuffix(path, "/") + "/"
+}
+
+// withBasePath 去掉网关前缀后再交给内部路由，保证路由表仍按根路径编写。
+func withBasePath(prefix string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == prefix {
+			target := prefix + "/"
+			if r.URL.RawQuery != "" {
+				target += "?" + r.URL.RawQuery
+			}
+			http.Redirect(w, r, target, http.StatusPermanentRedirect)
+			return
+		}
+		if !strings.HasPrefix(r.URL.Path, prefix+"/") {
+			http.NotFound(w, r)
+			return
+		}
+
+		clone := new(http.Request)
+		*clone = *r
+		urlCopy := *r.URL
+		urlCopy.Path = strings.TrimPrefix(r.URL.Path, prefix)
+		urlCopy.RawPath = ""
+		clone.URL = &urlCopy
+		next.ServeHTTP(w, clone)
+	})
+}
+
+// withGatewayAuth 校验飞牛统一网关转发的用户 Header，仅放行管理员。
+func withGatewayAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.TrimSpace(r.Header.Get("X-Trim-Userid")) == "" {
+			writeError(w, http.StatusForbidden, "请通过飞牛网关访问 Cleaner")
+			return
+		}
+		if !strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Trim-Isadmin")), "true") {
+			writeError(w, http.StatusForbidden, "仅管理员可使用 Cleaner")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func withHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			w.Header().Set("Cache-Control", "no-store")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":  "ok",
+		"version": s.Version,
+		"time":    time.Now(),
+	})
+}
+
+// handleUpdateCheck 查询 GitHub 最新 Release；refresh=true 绕过服务端缓存。
+func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
+	if s.Update == nil {
+		writeError(w, http.StatusServiceUnavailable, "更新检查不可用")
+		return
+	}
+
+	force := r.URL.Query().Get("refresh") == "true"
+	result, err := s.Update.Check(r.Context(), force)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+type rootInfo struct {
+	Path     string `json:"path"`
+	Category string `json:"category"`
+	Volume   string `json:"volume"`
+	Scope    string `json:"scope"`
+}
+
+func (s *Server) handleSystem(w http.ResponseWriter, _ *http.Request) {
+	roots := s.Layout.ManagedRoots()
+	infos := make([]rootInfo, 0, len(roots))
+	for _, r := range roots {
+		infos = append(infos, rootInfo{Path: r.Path, Category: r.Category, Volume: r.Volume, Scope: r.Scope})
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"uid":     os.Getuid(),
+		"isRoot":  os.Geteuid() == 0,
+		"volumes": s.Layout.Volumes,
+		"roots":   infos,
+		"capabilities": map[string]bool{
+			"psql":         platform.Available("psql"),
+			"docker":       platform.Available("docker"),
+			"ss":           platform.Available("ss"),
+			"systemctl":    platform.Available("systemctl"),
+			"appcenterCli": platform.Available("/usr/trim/bin/appcenter-cli"),
+		},
+	})
+}
+
+func (s *Server) handleConfig(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s.cfg())
+}
+
+// handleConfigUpdate 持久化可变配置项。监听地址与数据目录需重启生效，不接受热改。
+func (s *Server) handleConfigUpdate(w http.ResponseWriter, r *http.Request) {
+	var incoming config.Config
+	if err := json.NewDecoder(r.Body).Decode(&incoming); err != nil {
+		writeError(w, http.StatusBadRequest, "请求体解析失败: "+err.Error())
+		return
+	}
+
+	current := s.cfg()
+	incoming.Listen = current.Listen
+	incoming.DataDir = current.DataDir
+	if incoming.TrashRetentionDays <= 0 {
+		incoming.TrashRetentionDays = current.TrashRetentionDays
+	}
+	if incoming.QuarantineDays <= 0 {
+		incoming.QuarantineDays = current.QuarantineDays
+	}
+	if incoming.PrimaryColor != "" && !hexColorPattern.MatchString(incoming.PrimaryColor) {
+		incoming.PrimaryColor = current.PrimaryColor
+	}
+
+	if err := incoming.Save(s.ConfigPath); err != nil {
+		writeError(w, http.StatusInternalServerError, "保存配置失败: "+err.Error())
+		return
+	}
+	s.Config.Set(incoming)
+	writeJSON(w, http.StatusOK, incoming)
+}
+
+type trashPurgeRequest struct {
+	Paths  []string `json:"paths"`
+	DryRun bool     `json:"dryRun"`
+}
+
+// handleTrashPurge 删除指定的回收站条目。
+// 保留天数只作用于定时清理，不在此接口生效。
+func (s *Server) handleTrashPurge(w http.ResponseWriter, r *http.Request) {
+	var req trashPurgeRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "请求体解析失败: "+err.Error())
+		return
+	}
+
+	result, err := s.Trash.PurgePaths(r.Context(), req.Paths, req.DryRun)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	apps, source, err := s.Scanner.LoadInstalled(ctx)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"source": source,
+		"apps":   apps,
+	})
+}
+
+func (s *Server) handleScanList(w http.ResponseWriter, _ *http.Request) {
+	metas, err := s.Store.List()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, metas)
+}
+
+func (s *Server) handleScanStart(w http.ResponseWriter, _ *http.Request) {
+	snap := s.Tasks.Start("scan", func(ctx context.Context, report func(int, string)) (any, error) {
+		rep, err := s.Scanner.Run(ctx, func(p scan.Progress) {
+			report(p.Percent, p.Message)
+		})
+		if err != nil {
+			return nil, err
+		}
+		if err := s.Store.Save(rep); err != nil {
+			return rep, fmt.Errorf("保存扫描结果失败: %w", err)
+		}
+		return rep, nil
+	})
+	writeJSON(w, http.StatusAccepted, map[string]string{"taskId": snap.ID})
+}
+
+func (s *Server) handleScanGet(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	snap, ok := s.Tasks.Get(id)
+	if !ok {
+		if rep, err := s.Store.Load(id); err == nil {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"id":     id,
+				"status": task.Done,
+				"result": rep,
+			})
+			return
+		}
+		writeError(w, http.StatusNotFound, "任务不存在")
+		return
+	}
+	writeJSON(w, http.StatusOK, snap)
+}
+
+func (s *Server) handleScanEvents(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	ch, cancel, ok := s.Tasks.Subscribe(id)
+	if !ok {
+		writeError(w, http.StatusNotFound, "任务不存在")
+		return
+	}
+	defer cancel()
+
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeError(w, http.StatusInternalServerError, "当前连接不支持流式响应")
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+
+	enc := json.NewEncoder(w)
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case snap := <-ch:
+			if _, err := fmt.Fprint(w, "event: progress\ndata: "); err != nil {
+				return
+			}
+			if err := enc.Encode(snap); err != nil {
+				return
+			}
+			if _, err := fmt.Fprint(w, "\n"); err != nil {
+				return
+			}
+			flusher.Flush()
+			if snap.Status != task.Running {
+				return
+			}
+		}
+	}
+}
+
+type cleanupRequest struct {
+	ScanID   string   `json:"scanId"`
+	Paths    []string `json:"paths"`
+	OnlySafe bool     `json:"onlySafe"`
+	DryRun   bool     `json:"dryRun"`
+}
+
+// handleCleanup 依据一次扫描结果把选中的条目移入隔离区。
+// 默认 dryRun，必须显式传 false 才会真正移动文件。
+func (s *Server) handleCleanup(w http.ResponseWriter, r *http.Request) {
+	if s.Quarantine == nil {
+		writeError(w, http.StatusServiceUnavailable, "隔离区不可用，请检查数据目录权限")
+		return
+	}
+
+	var req cleanupRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "请求体解析失败: "+err.Error())
+		return
+	}
+	if req.ScanID == "" {
+		writeError(w, http.StatusBadRequest, "缺少 scanId")
+		return
+	}
+
+	report, err := s.Store.Load(req.ScanID)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "扫描结果不存在")
+		return
+	}
+
+	allowed := make(map[string]struct{}, len(req.Paths))
+	for _, p := range req.Paths {
+		allowed[p] = struct{}{}
+	}
+
+	var targets []quarantine.Target
+	for _, item := range report.Items {
+		if item.Risk == model.RiskForbidden {
+			continue
+		}
+		if req.OnlySafe && item.Risk != model.RiskSafe {
+			continue
+		}
+		if len(allowed) > 0 {
+			if _, ok := allowed[item.Path]; !ok {
+				continue
+			}
+		}
+		targets = append(targets, quarantine.Target{
+			Path:      item.Path,
+			AppName:   item.AppName,
+			Category:  item.Category,
+			Volume:    item.Volume,
+			SizeBytes: item.SizeBytes,
+		})
+	}
+
+	batch, problems := s.Quarantine.Plan(targets)
+	executed := false
+
+	if !req.DryRun && len(batch.Entries) > 0 {
+		if err := s.Quarantine.Execute(r.Context(), batch); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		executed = true
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"batch":    batch,
+		"problems": problems,
+		"executed": executed,
+	})
+}
+
+// handleJunkScan 启动一次跨系统垃圾文件扫描，结果保留在内存中供删除校验使用。
+func (s *Server) handleJunkScan(w http.ResponseWriter, _ *http.Request) {
+	snap := s.Tasks.Start("junk", func(ctx context.Context, report func(int, string)) (any, error) {
+		rep, err := s.Junk.Scan(ctx, report)
+		if err != nil {
+			return nil, err
+		}
+		s.junkMu.Lock()
+		s.junkReport = rep
+		s.junkMu.Unlock()
+		return rep, nil
+	})
+	writeJSON(w, http.StatusAccepted, map[string]string{"taskId": snap.ID})
+}
+
+func (s *Server) handleJunkGet(w http.ResponseWriter, _ *http.Request) {
+	s.junkMu.RLock()
+	rep := s.junkReport
+	s.junkMu.RUnlock()
+	if rep == nil {
+		writeError(w, http.StatusNotFound, "尚未扫描垃圾文件")
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+type junkDeleteRequest struct {
+	Paths   []string `json:"paths"`
+	Execute bool     `json:"execute"`
+}
+
+// handleJunkDelete 直接删除选中的垃圾文件。
+// 请求路径必须与最近一次扫描结果求交集，服务端还会逐条重新校验卷范围与文件名规则。
+// execute 不传时按 dryRun 处理，避免误删。
+func (s *Server) handleJunkDelete(w http.ResponseWriter, r *http.Request) {
+	var req junkDeleteRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "请求体解析失败: "+err.Error())
+		return
+	}
+	if len(req.Paths) == 0 {
+		writeError(w, http.StatusBadRequest, "未指定要删除的条目")
+		return
+	}
+
+	s.junkMu.RLock()
+	rep := s.junkReport
+	s.junkMu.RUnlock()
+	if rep == nil {
+		writeError(w, http.StatusBadRequest, "请先扫描垃圾文件")
+		return
+	}
+
+	allowed := make(map[string]struct{}, len(rep.Entries))
+	for _, entry := range rep.Entries {
+		allowed[entry.Path] = struct{}{}
+	}
+	paths := make([]string, 0, len(req.Paths))
+	rejected := 0
+	for _, p := range req.Paths {
+		clean := filepath.Clean(p)
+		if _, ok := allowed[clean]; !ok {
+			rejected++
+			continue
+		}
+		paths = append(paths, clean)
+	}
+	if len(paths) == 0 {
+		writeError(w, http.StatusBadRequest, "没有可删除的条目，请求项均不在最近一次扫描结果中")
+		return
+	}
+
+	result := s.Junk.Delete(paths, !req.Execute)
+
+	// 删除成功后同步收缩内存中的扫描结果。
+	if result.Executed && result.Removed > 0 {
+		failed := make(map[string]struct{}, len(result.FailedPaths))
+		for _, p := range result.FailedPaths {
+			failed[p] = struct{}{}
+		}
+		removed := make(map[string]struct{}, len(paths))
+		for _, p := range paths {
+			if _, ok := failed[p]; !ok {
+				removed[p] = struct{}{}
+			}
+		}
+
+		s.junkMu.Lock()
+		if current := s.junkReport; current != nil {
+			s.junkReport = withoutJunkPaths(current, removed)
+		}
+		s.junkMu.Unlock()
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"removed":     result.Removed,
+		"bytes":       result.Bytes,
+		"failed":      result.Failed,
+		"failedPaths": result.FailedPaths,
+		"executed":    result.Executed,
+		"rejected":    rejected,
+	})
+}
+
+// withoutJunkPaths 返回剔除指定路径后的报告副本，避免与正在编码旧报告的请求产生竞争。
+func withoutJunkPaths(rep *model.JunkReport, removed map[string]struct{}) *model.JunkReport {
+	next := *rep
+	next.Entries = make([]model.JunkEntry, 0, len(rep.Entries))
+	var total int64
+	for _, entry := range rep.Entries {
+		if _, gone := removed[entry.Path]; gone {
+			continue
+		}
+		next.Entries = append(next.Entries, entry)
+		total += entry.SizeBytes
+	}
+	next.TotalCount = len(next.Entries)
+	next.TotalBytes = total
+	return &next
+}
+
+type dockerPruneRequest struct {
+	Containers []string `json:"containers"`
+	Images     []string `json:"images"`
+	DryRun     bool     `json:"dryRun"`
+}
+
+// handleDockerPrune 删除容器与镜像。请求中的 ID 必须与服务端重新采集的可清理集合
+// 求交集，避免用过期快照删除已在运行的容器。
+func (s *Server) handleDockerPrune(w http.ResponseWriter, r *http.Request) {
+	if s.Docker == nil {
+		writeError(w, http.StatusServiceUnavailable, "Docker 适配器不可用")
+		return
+	}
+
+	var req dockerPruneRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "请求体解析失败: "+err.Error())
+		return
+	}
+
+	snapshot, err := s.Docker.Inspect(r.Context())
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "Docker 采集失败: "+err.Error())
+		return
+	}
+	allowedContainers, allowedImages := scan.SplitCleanable(snapshot)
+
+	containers := intersect(req.Containers, allowedContainers)
+	images := intersect(req.Images, allowedImages)
+
+	rejected := len(req.Containers) - len(containers) + len(req.Images) - len(images)
+	if len(containers)+len(images) == 0 {
+		writeError(w, http.StatusBadRequest, "没有可删除的资源，请求项均不可清理")
+		return
+	}
+
+	result, err := s.Docker.Prune(r.Context(), containers, images, req.DryRun)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"result":   result,
+		"rejected": rejected,
+	})
+}
+
+func intersect(requested, allowed []string) []string {
+	if len(requested) == 0 {
+		return nil
+	}
+	set := make(map[string]struct{}, len(allowed))
+	for _, id := range allowed {
+		set[id] = struct{}{}
+	}
+	var out []string
+	for _, id := range requested {
+		if _, ok := set[id]; ok {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func (s *Server) handleBatchList(w http.ResponseWriter, _ *http.Request) {
+	if s.Quarantine == nil {
+		writeError(w, http.StatusServiceUnavailable, "隔离区不可用")
+		return
+	}
+	batches, err := s.Quarantine.List()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if batches == nil {
+		batches = []*quarantine.Batch{}
+	}
+	writeJSON(w, http.StatusOK, batches)
+}
+
+func (s *Server) handleBatchGet(w http.ResponseWriter, r *http.Request) {
+	if s.Quarantine == nil {
+		writeError(w, http.StatusServiceUnavailable, "隔离区不可用")
+		return
+	}
+	batch, err := s.Quarantine.Load(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, "批次不存在")
+		return
+	}
+	writeJSON(w, http.StatusOK, batch)
+}
+
+func (s *Server) handleBatchRestore(w http.ResponseWriter, r *http.Request) {
+	if s.Quarantine == nil {
+		writeError(w, http.StatusServiceUnavailable, "隔离区不可用")
+		return
+	}
+	batch, err := s.Quarantine.Restore(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, batch)
+}
+
+func (s *Server) handleBatchPurge(w http.ResponseWriter, r *http.Request) {
+	if s.Quarantine == nil {
+		writeError(w, http.StatusServiceUnavailable, "隔离区不可用")
+		return
+	}
+	batch, err := s.Quarantine.Purge(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, batch)
+}
+
+// handleBatchDelete 删除已结束批次的记录，不影响隔离负载。
+func (s *Server) handleBatchDelete(w http.ResponseWriter, r *http.Request) {
+	if s.Quarantine == nil {
+		writeError(w, http.StatusServiceUnavailable, "隔离区不可用")
+		return
+	}
+	id := r.PathValue("id")
+	if err := s.Quarantine.DeleteArchive(id); err != nil {
+		if os.IsNotExist(err) {
+			writeError(w, http.StatusNotFound, "批次不存在")
+			return
+		}
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"deleted": id})
+}
+
+// handleBatchClear 一键清理所有已结束批次的记录，仍持有隔离负载的批次会被跳过。
+func (s *Server) handleBatchClear(w http.ResponseWriter, _ *http.Request) {
+	if s.Quarantine == nil {
+		writeError(w, http.StatusServiceUnavailable, "隔离区不可用")
+		return
+	}
+	result, err := s.Quarantine.ClearArchives()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+// spaHandler 托管嵌入的前端资源，并对未知路径回退到 index.html。
+func (s *Server) spaHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.Assets == nil {
+			http.Error(w, "前端资源尚未构建，请先执行 make web", http.StatusServiceUnavailable)
+			return
+		}
+
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		if name != "" {
+			if file, err := s.Assets.Open(name); err == nil {
+				defer file.Close()
+				if info, ierr := file.Stat(); ierr == nil && !info.IsDir() {
+					if strings.HasPrefix(name, "assets/") {
+						w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+					}
+					serveFile(w, r, name, info, file)
+					return
+				}
+			}
+		}
+
+		// index.html 引用带哈希的资源名，必须每次校验，否则升级后会加载到已不存在的资源。
+		w.Header().Set("Cache-Control", "no-cache")
+		index, err := s.Assets.Open("index.html")
+		if err != nil {
+			http.Error(w, "index.html 缺失", http.StatusNotFound)
+			return
+		}
+		defer index.Close()
+		info, err := index.Stat()
+		if err != nil {
+			http.Error(w, "index.html 不可读", http.StatusInternalServerError)
+			return
+		}
+		raw, err := io.ReadAll(index)
+		if err != nil {
+			http.Error(w, "index.html 不可读", http.StatusInternalServerError)
+			return
+		}
+		// 前端需要知道网关前缀：资源相对路径与路由 base 都依赖此处注入。
+		base := []byte(s.basePath())
+		html := bytes.ReplaceAll(raw, []byte("__APP_BASE_HREF__"), base)
+		html = bytes.ReplaceAll(html, []byte("__APP_BASE_PATH__"), base)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		http.ServeContent(w, r, "index.html", info.ModTime(), bytes.NewReader(html))
+	})
+}
+
+func serveFile(w http.ResponseWriter, r *http.Request, name string, info fs.FileInfo, file fs.File) {
+	seeker, ok := file.(io.ReadSeeker)
+	if !ok {
+		http.Error(w, "资源不可读", http.StatusInternalServerError)
+		return
+	}
+	if strings.HasSuffix(name, ".html") {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	}
+	http.ServeContent(w, r, name, info.ModTime(), seeker)
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"error": message})
+}

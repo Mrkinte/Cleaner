@@ -1,0 +1,192 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
+import { onBeforeRouteLeave, useRouter } from "vue-router";
+import { useDialog, useMessage } from "naive-ui";
+import { api } from "@/api/client";
+import { setPrimaryColor, useTheme } from "@/composables/useTheme";
+import type { RuntimeConfig, SystemInfo } from "@/types";
+
+const notice = useMessage();
+const dialog = useDialog();
+const router = useRouter();
+const config = ref<RuntimeConfig | null>(null);
+const system = ref<SystemInfo | null>(null);
+const saving = ref(false);
+const saved = ref("");
+const leaving = ref(false);
+
+const { defaultPrimaryColor } = useTheme();
+const draftColor = ref<string | null>(null);
+const themeColor = computed({
+  get: () =>
+    config.value?.primaryColor || draftColor.value || defaultPrimaryColor.value,
+  set: (value: string | null) => {
+    if (!config.value) return;
+    config.value.primaryColor = value ?? "";
+    draftColor.value = value || null;
+  },
+});
+
+function restoreDefaultColor() {
+  if (!config.value) return;
+  config.value.primaryColor = "";
+  draftColor.value = null;
+}
+
+const dirty = computed(
+  () => !!config.value && JSON.stringify(config.value) !== saved.value,
+);
+
+onMounted(async () => {
+  try {
+    const [cfg, sys] = await Promise.all([api.config(), api.system()]);
+    const loaded: RuntimeConfig = {
+      ...cfg,
+      primaryColor: cfg.primaryColor || "",
+    };
+    config.value = loaded;
+    saved.value = JSON.stringify(loaded);
+    setPrimaryColor(loaded.primaryColor);
+    system.value = sys;
+  } catch (e) {
+    notice.error(e instanceof Error ? e.message : String(e));
+  }
+});
+
+async function save() {
+  if (!config.value) return;
+  saving.value = true;
+  try {
+    config.value = await api.updateConfig(config.value);
+    saved.value = JSON.stringify(config.value);
+    setPrimaryColor(config.value.primaryColor);
+    notice.success("配置已保存");
+  } catch (e) {
+    notice.error(e instanceof Error ? e.message : String(e));
+  } finally {
+    saving.value = false;
+  }
+}
+
+onBeforeRouteLeave((to) => {
+  if (leaving.value || !dirty.value) return true;
+  dialog.warning({
+    title: "未保存的修改",
+    content: "离开当前页面会丢失未保存的修改。",
+    positiveText: "离开",
+    negativeText: "留在本页",
+    onPositiveClick: () => {
+      leaving.value = true;
+      router.push(to.fullPath);
+    },
+  });
+  return false;
+});
+</script>
+
+<template>
+  <n-flex vertical>
+    <n-card :bordered="false" title="设置">
+      <n-form
+        v-if="config"
+        label-placement="left"
+        label-width="120"
+        :show-feedback="false"
+      >
+        <n-flex vertical>
+          <n-form-item label="回收站保留天数">
+            <n-input-number
+              v-model:value="config.trashRetentionDays"
+              :min="1"
+              :max="3650"
+              :show-button="false"
+            />
+          </n-form-item>
+          <n-form-item label="自动清空回收站">
+            <n-switch v-model:value="config.trashAutoPurge" />
+          </n-form-item>
+          <n-form-item label="隔离区保留天数">
+            <n-input-number
+              v-model:value="config.quarantineDays"
+              :min="1"
+              :max="365"
+              :show-button="false"
+            />
+          </n-form-item>
+          <n-form-item label="主题色">
+            <n-flex align="center">
+              <n-color-picker
+                v-model:value="themeColor"
+                :show-alpha="false"
+                :modes="['hex']"
+                style="width: 120px"
+              />
+              <n-button
+                tertiary
+                :disabled="!config.primaryColor"
+                @click="restoreDefaultColor"
+              >
+                恢复默认
+              </n-button>
+            </n-flex>
+          </n-form-item>
+          <n-form-item label="白名单">
+            <n-dynamic-tags v-model:value="config.whitelist" />
+          </n-form-item>
+          <n-form-item label=" ">
+            <n-flex align="center">
+              <n-button
+                type="primary"
+                :loading="saving"
+                :disabled="!dirty"
+                @click="save"
+              >
+                保存
+              </n-button>
+              <n-text v-if="dirty" type="warning">有未保存的修改</n-text>
+            </n-flex>
+          </n-form-item>
+        </n-flex>
+      </n-form>
+      <n-empty v-else description="加载中" />
+    </n-card>
+
+    <n-card :bordered="false" title="系统环境">
+      <n-descriptions v-if="system" :column="1" label-placement="left" bordered>
+        <n-descriptions-item label="运行身份">
+          {{ system.isRoot ? "root" : `uid ${system.uid}（非 root）` }}
+        </n-descriptions-item>
+        <n-descriptions-item label="存储空间">
+          <n-flex>
+            <n-tag
+              v-for="volume in system.volumes"
+              :key="volume"
+              :bordered="false"
+            >
+              {{ volume }}
+            </n-tag>
+          </n-flex>
+        </n-descriptions-item>
+        <n-descriptions-item label="外部命令">
+          <n-flex>
+            <n-tag
+              v-for="(ok, name) in system.capabilities"
+              :key="name"
+              :type="ok ? 'success' : 'error'"
+              :bordered="false"
+            >
+              {{ name }}
+            </n-tag>
+          </n-flex>
+        </n-descriptions-item>
+        <n-descriptions-item label="受管目录">
+          <n-flex vertical>
+            <n-text v-for="root in system.roots" :key="root.path" depth="3">
+              {{ root.path }}
+            </n-text>
+          </n-flex>
+        </n-descriptions-item>
+      </n-descriptions>
+    </n-card>
+  </n-flex>
+</template>

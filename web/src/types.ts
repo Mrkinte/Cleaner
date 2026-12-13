@@ -1,0 +1,203 @@
+export type Risk = 'safe' | 'review' | 'forbidden'
+
+export interface Item {
+  path: string
+  appName: string
+  category: string
+  scope: string
+  volume: string
+  sizeBytes: number
+  modTime: string
+  owner: string
+  risk: Risk
+  reasons: string[]
+}
+
+export interface InstalledApp {
+  name: string
+  display: string
+  version: string
+  status: string
+  source: string
+}
+
+export interface UpdateInfo {
+  currentVersion: string
+  latestVersion: string
+  updateAvailable: boolean
+  isPrerelease: boolean
+  publishedAt: string | null
+  releaseNotes: string
+  releaseUrl: string
+  checkedAt: string
+}
+
+export interface TrashEntry {
+  path: string
+  volume: string
+  userId: string
+  share: string
+  name: string
+  sizeBytes: number
+  modTime: string
+}
+
+export interface Stats {
+  residualCount: number
+  residualBytes: number
+  trashCount: number
+  trashBytes: number
+  dockerCount: number
+  dockerBytes: number
+}
+
+export type DockerKind = 'container' | 'image' | 'volume'
+
+export interface DockerResource {
+  kind: DockerKind
+  id: string
+  name: string
+  image?: string
+  status?: string
+  sizeBytes: number
+  risk: Risk
+  reasons: string[]
+}
+
+export interface DockerPruneResult {
+  removed: number
+  failed: number
+  failedItems?: string[]
+  dryRun: boolean
+}
+
+export interface Report {
+  id: string
+  startedAt: string
+  finishedAt: string
+  volumes: string[]
+  installed: InstalledApp[]
+  items: Item[]
+  docker: DockerResource[]
+  trash: TrashEntry[]
+  warnings: string[]
+  stats: Stats
+}
+
+export type TaskStatus = 'running' | 'done' | 'failed'
+
+export interface TaskSnapshot {
+  id: string
+  kind: string
+  status: TaskStatus
+  percent: number
+  message: string
+  error?: string
+  startedAt: string
+  finishedAt?: string
+  result?: unknown
+}
+
+export interface SystemInfo {
+  uid: number
+  isRoot: boolean
+  volumes: string[]
+  roots: Array<{ path: string; category: string; volume: string; scope: string }>
+  capabilities: Record<string, boolean>
+}
+
+export interface RuntimeConfig {
+  listen: string
+  dataDir: string
+  trashRetentionDays: number
+  trashAutoPurge: boolean
+  quarantineDays: number
+  whitelist: string[]
+  primaryColor: string
+}
+
+export type BatchStatus = 'active' | 'partial' | 'restored' | 'purged' | 'failed'
+
+export type EntryStatus = 'pending' | 'moved' | 'restored' | 'purged' | 'failed'
+
+export interface QuarantineEntry {
+  id: string
+  appName: string
+  category: string
+  volume: string
+  originalPath: string
+  storedPath: string
+  sizeBytes: number
+  status: EntryStatus
+  error?: string
+  movedAt?: string
+}
+
+export interface Batch {
+  id: string
+  status: BatchStatus
+  createdAt: string
+  updatedAt: string
+  expiresAt: string
+  entries: QuarantineEntry[]
+}
+
+export interface PurgeResult {
+  removed: number
+  bytes: number
+  buckets: number
+  failed: number
+  dryRun: boolean
+  retentionDays: number
+  failedPaths?: string[]
+}
+
+export interface CleanupProblem {
+  path: string
+  reason: string
+}
+
+export interface CleanupResult {
+  batch: Batch
+  problems: CleanupProblem[]
+  executed: boolean
+}
+
+export type JunkKind =
+  | 'windows-thumb'
+  | 'windows-ini'
+  | 'macos-finder'
+  | 'macos-appledouble'
+  | 'macos-meta'
+  | 'macos-index'
+  | 'linux-meta'
+
+export interface JunkEntry {
+  path: string
+  name: string
+  kind: JunkKind
+  volume: string
+  sizeBytes: number
+  isDir: boolean
+  modTime: string
+}
+
+export interface JunkReport {
+  id: string
+  startedAt: string
+  finishedAt: string
+  volumes: string[]
+  entries: JunkEntry[]
+  warnings: string[]
+  totalCount: number
+  totalBytes: number
+}
+
+export interface JunkDeleteResult {
+  removed: number
+  bytes: number
+  failed: number
+  failedPaths?: string[]
+  executed: boolean
+  rejected: number
+}

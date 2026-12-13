@@ -1,0 +1,119 @@
+# 开发版构建：推送 v*-dev-* 标签触发，产物只上传到 Actions Artifacts，
+# 不创建 GitHub Release。
+#
+# 标签形如 v1.6.0-dev-20261213-001500，基础版本直接从标签读取。
+
+name: dev
+
+on:
+  push:
+    tags:
+      - "v*-dev-*"
+
+concurrency:
+  group: dev-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      dev_version: ${{ steps.version.outputs.dev_version }}
+    steps:
+      - name: 校验标签并解析版本
+        id: version
+        run: |
+          if [[ "$GITHUB_REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)-dev-[0-9]{8}-[0-9]{6}$ ]]; then
+            base="${BASH_REMATCH[1]}"
+          else
+            echo "::error::开发版标签格式应为 vX.Y.Z-dev-<YYYYMMDD>-<HHMMSS>，当前为 ${GITHUB_REF_NAME}"
+            exit 1
+          fi
+          echo "version=${base}" >> "$GITHUB_OUTPUT"
+          echo "dev_version=${base}-dev" >> "$GITHUB_OUTPUT"
+          echo "开发版版本 ${base}-dev（基础版本 ${base}）"
+
+  web:
+    needs: meta
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: 安装依赖
+        working-directory: web
+        run: npm ci
+
+      - name: 类型检查
+        working-directory: web
+        run: npm run typecheck
+
+      - name: 构建前端
+        working-directory: web
+        run: npm run build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dev-web-dist
+          path: web/dist
+          if-no-files-found: error
+
+  binary:
+    needs: [meta, web]
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: dev-web-dist
+          path: web/dist
+
+      - name: 构建二进制
+        env:
+          GOOS: linux
+          GOARCH: ${{ matrix.arch }}
+        run: make build-go VERSION="${{ needs.meta.outputs.dev_version }}"
+
+      - name: 校验产物
+        run: |
+          case "${{ matrix.arch }}" in
+            amd64) expected="x86-64" ;;
+            arm64) expected="ARM aarch64" ;;
+            *) echo "::error::未知架构 ${{ matrix.arch }}"; exit 1 ;;
+          esac
+          info="$(file -b build/cleaner)"
+          echo "${info}"
+          case "${info}" in
+            *"${expected}"*) ;;
+            *) echo "::error::产物架构不符，期望 ${expected}"; exit 1 ;;
+          esac
+
+          if [ "${{ matrix.arch }}" = "amd64" ]; then
+            actual="$(./build/cleaner version)"
+            echo "二进制版本：${actual}，期望：${{ needs.meta.outputs.dev_version }}"
+            test "$actual" = "${{ needs.meta.outputs.dev_version }}"
+          else
+            echo "arm64 为交叉编译产物，跳过本机执行版本校验"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dev-cleaner-linux-${{ matrix.arch }}
+          path: build/cleaner
+          if-no-files-found: error

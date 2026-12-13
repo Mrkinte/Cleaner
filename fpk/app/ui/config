@@ -1,0 +1,14 @@
+{
+  ".url": {
+    "cleaner.Application": {
+      "title": "Cleaner",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "protocol": "",
+      "gatewayPrefix": "/app/cleaner",
+      "gatewaySocket": "app.sock",
+      "url": "/app/cleaner",
+      "allUsers": true
+    }
+  }
+}

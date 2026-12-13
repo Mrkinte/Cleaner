@@ -1,0 +1,26 @@
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../assets/fonts/jetbrains-mono-regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+.app-shell {
+  height: 100vh;
+  user-select: none;
+}
+
+.n-statistic-value {
+  font-family: "JetBrains Mono", monospace;
+}
+
+.n-list-item__main {
+  min-width: 0;
+}

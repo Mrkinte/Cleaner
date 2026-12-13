@@ -1,0 +1,14 @@
+#!/bin/bash
+
+# 安装完成后校验二进制并准备数据目录。
+if [ ! -x "${TRIM_APPDEST}/cleaner" ]; then
+    chmod 0755 "${TRIM_APPDEST}/cleaner" 2>/dev/null
+fi
+
+if [ ! -x "${TRIM_APPDEST}/cleaner" ]; then
+    echo "未找到可执行的 cleaner 二进制，请重新打包" >&2
+    exit 1
+fi
+
+mkdir -p "${TRIM_PKGVAR}/data"
+exit 0

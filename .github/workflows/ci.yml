@@ -1,0 +1,103 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+  pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # web 包用 go:embed 内嵌前端产物，没有 dist 时编译会失败。
+      - name: 准备前端占位目录
+        run: mkdir -p web/dist && touch web/dist/.gitkeep
+
+      - name: 静态检查
+        run: go vet ./...
+
+      - name: 单元测试
+        run: go test ./...
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: 安装依赖
+        working-directory: web
+        run: npm ci
+
+      - name: 类型检查
+        working-directory: web
+        run: npm run typecheck
+
+      - name: 构建前端
+        working-directory: web
+        run: npm run build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          if-no-files-found: error
+
+  binary:
+    needs: [backend, web]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # 版本号由 script/version.sh 从 git tag 解析，浅克隆会退化成 0.0.0-dev。
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+
+      - name: 解析版本
+        run: echo "VERSION=$(bash script/version.sh)" >> "$GITHUB_ENV"
+
+      - name: 构建二进制
+        run: make build-go
+
+      - name: 校验版本
+        run: |
+          actual="$(./build/cleaner version)"
+          echo "二进制版本：${actual}，期望：${VERSION}"
+          test "$actual" = "$VERSION"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cleaner-linux-amd64
+          path: build/cleaner
+          if-no-files-found: error

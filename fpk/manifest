@@ -1,0 +1,13 @@
+appname                    = cleaner
+version                    = 1.0.0
+display_name               = Cleaner
+desc                       = <p>专为飞牛开发的文件清理工具，支持清理卸载残留、清理Windows缩略图文件、清理MacOS访达配置文件、定期清理回收站等。</p>
+platform                   = x86
+source                     = thirdparty
+maintainer                 = Mrkinte
+maintainer_url             = https://github.com/Mrkinte/Cleaner
+distributor                = Mrkinte
+distributor_url            = https://github.com/Mrkinte/Cleaner
+desktop_uidir              = ui
+desktop_applaunchname      = cleaner.Application
+ctl_stop                   = true
