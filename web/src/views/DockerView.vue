@@ -274,12 +274,7 @@ onMounted(() => {
       <n-empty
         v-if="!running && candidates.length === 0"
         description="没有可清理的 Docker 资源"
-        style="
-          position: absolute;
-          top: 50%;
-          left: 50%;
-          transform: translate(-50%, -50%);
-        "
+        style="margin: 64px 0;"
       >
         <template #icon>
           <n-icon :component="CubeOutline" />

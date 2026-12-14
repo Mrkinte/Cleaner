@@ -208,12 +208,7 @@ onMounted(load);
     <n-empty
       v-else
       :description="loading ? '加载中' : '隔离区为空'"
-      style="
-        position: absolute;
-        top: 50%;
-        left: 50%;
-        transform: translate(-50%, -50%);
-      "
+      style="margin: 64px 0;"
     >
       <template #icon>
         <n-icon :component="ArchiveOutline" />
