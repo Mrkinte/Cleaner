@@ -31,33 +31,11 @@ type Guard struct {
 
 // Validate 校验一个路径是否允许进入隔离流程。
 func (g Guard) Validate(path string) error {
-	if path == "" || !filepath.IsAbs(path) {
-		return fmt.Errorf("%w: %q", ErrOutsideRoots, path)
-	}
-	if strings.Contains(path, "..") {
-		return fmt.Errorf("%w: %s", ErrTraversal, path)
+	if err := g.Check(path); err != nil {
+		return err
 	}
 
 	clean := filepath.Clean(path)
-	if clean == "/" {
-		return ErrIsRoot
-	}
-
-	inside := false
-	for _, root := range g.Roots {
-		r := filepath.Clean(root)
-		if clean == r {
-			return ErrIsRoot
-		}
-		if strings.HasPrefix(clean, r+string(os.PathSeparator)) {
-			inside = true
-			break
-		}
-	}
-	if !inside {
-		return fmt.Errorf("%w: %s", ErrOutsideRoots, clean)
-	}
-
 	info, err := os.Lstat(clean)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -72,4 +50,30 @@ func (g Guard) Validate(path string) error {
 		return ErrNotDir
 	}
 	return nil
+}
+
+// Check 只做静态路径校验，不访问文件系统，用于还原前判断目标位置。
+func (g Guard) Check(path string) error {
+	if path == "" || !filepath.IsAbs(path) {
+		return fmt.Errorf("%w: %q", ErrOutsideRoots, path)
+	}
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("%w: %s", ErrTraversal, path)
+	}
+
+	clean := filepath.Clean(path)
+	if clean == "/" {
+		return ErrIsRoot
+	}
+
+	for _, root := range g.Roots {
+		r := filepath.Clean(root)
+		if clean == r {
+			return ErrIsRoot
+		}
+		if strings.HasPrefix(clean, r+string(os.PathSeparator)) {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: %s", ErrOutsideRoots, clean)
 }

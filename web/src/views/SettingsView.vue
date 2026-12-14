@@ -153,8 +153,15 @@ onBeforeRouteLeave((to) => {
 
     <n-card :bordered="false" title="系统环境">
       <n-descriptions v-if="system" :column="1" label-placement="left" bordered>
-        <n-descriptions-item label="运行身份">
-          {{ system.isRoot ? "root" : `uid ${system.uid}（非 root）` }}
+        <n-descriptions-item label="特权执行">
+          {{
+            system.isRoot
+              ? `root（uid ${system.uid}）`
+              : `uid ${system.uid}（非 root，特权操作不可用）`
+          }}
+        </n-descriptions-item>
+        <n-descriptions-item label="Web 服务">
+          {{ system.serviceUser }}（uid {{ system.serviceUid }}）
         </n-descriptions-item>
         <n-descriptions-item label="存储空间">
           <n-flex>

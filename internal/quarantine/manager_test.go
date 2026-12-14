@@ -1,6 +1,7 @@
 package quarantine
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -13,13 +14,19 @@ func TestRetentionHotReload(t *testing.T) {
 		Retention: func() time.Duration { return time.Duration(days) * 24 * time.Hour },
 	}
 
-	first, _ := manager.Plan(nil)
+	first, _, err := manager.Plan(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("Plan 失败: %v", err)
+	}
 	if got := first.ExpiresAt.Sub(first.CreatedAt); got != 7*24*time.Hour {
 		t.Fatalf("初始保留时长为 %v", got)
 	}
 
 	days = 30
-	second, _ := manager.Plan(nil)
+	second, _, err := manager.Plan(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("Plan 失败: %v", err)
+	}
 	if got := second.ExpiresAt.Sub(second.CreatedAt); got != 30*24*time.Hour {
 		t.Fatalf("配置变更后保留时长为 %v", got)
 	}

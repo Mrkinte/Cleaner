@@ -20,12 +20,12 @@
 
 从 [Releases](https://github.com/Mrkinte/Cleaner/releases) 下载对应架构的 `cleaner-<版本>-fnos-x64.fpk` 或 `cleaner-<版本>-fnos-arm64.fpk`，在飞牛应用中心手动安装。
 
-安装后服务只监听包目录下的 Unix Socket，经飞牛统一网关转发，仅管理员可访问。
+安装后由 root 启动特权执行器 `helper`，Web 服务以专用包用户运行并只监听包目录下的 Unix Socket；扫描、删除等特权操作经本地 Socket 交给 helper，飞牛统一网关转发，仅管理员可访问。
 
 ## 命令行
 
 ```bash
-sudo ./cleaner serve            # 默认监听 0.0.0.0:9090
+sudo ./cleaner serve            # 默认监听 0.0.0.0:9090，特权操作在进程内执行
 sudo ./cleaner scan --json      # 扫描并输出完整报告
 sudo ./cleaner clean --yes      # 扫描后把候选残留移入隔离区
 ```
@@ -39,11 +39,12 @@ sudo ./cleaner clean --yes      # 扫描后把候选残留移入隔离区
 | `quarantine purge <批次ID>` | 释放整批，不可恢复 |
 | `trash purge [--days N] [--yes]` | 清理回收站，默认只预览 |
 | `docker prune [--yes]` | 清理已停止容器与无引用镜像，默认只预览 |
-| `serve [--listen ADDR]` | 启动 Web 服务 |
+| `serve [--listen ADDR] [--helper PATH]` | 启动 Web 服务，`--helper` 指向特权执行器 |
 | `serve --socket PATH --base-path PREFIX --gateway` | 以 Unix Socket 接入网关 |
+| `helper --socket PATH [--user NAME]` | 启动特权执行器，需 root 运行 |
 | `version` | 输出版本号 |
 
-扫描与清理需要 root。非 root 运行时权威清单与部分目录可能读不到。
+扫描与清理需要 root 权限：安装包内由 `helper` 提供，命令行直接运行时需 `sudo`。`serve` 未配置 `--helper` 时在进程内直接执行特权操作，仅适合调试。
 
 ## 配置
 
@@ -61,7 +62,7 @@ sudo ./cleaner clean --yes      # 扫描后把候选残留移入隔离区
 }
 ```
 
-`dataDir` 存放扫描结果、隔离批次索引与隔离负载；`trashAutoPurge` 开启后每天按 `trashRetentionDays` 清理一次回收站。
+`dataDir` 存放扫描结果、隔离批次索引与隔离负载；扫描结果与批次索引归包用户所有，隔离负载由 `helper` 写入，`payload` 目录不要整体改属主，否则还原后的应用目录会丢失原有归属。`trashAutoPurge` 开启后每天按 `trashRetentionDays` 清理一次回收站。
 
 ## 开发
 
@@ -70,8 +71,17 @@ sudo ./cleaner clean --yes      # 扫描后把候选残留移入隔离区
 ```bash
 make build   # 构建前端并嵌入二进制，产物在 build/cleaner
 make dev     # 前端热更新
-make run     # 启动后端 API
+make run     # 启动后端 API，未接 helper 时需 root 才能完整扫描
 make test    # 运行 Go 测试
+```
+
+本地调试分权模式：
+
+```bash
+mkdir -p /tmp/cleaner-data
+printf '{"dataDir":"/tmp/cleaner-data"}\n' > /tmp/cleaner.json
+sudo ./build/cleaner helper -socket /tmp/cleaner-helper.sock -config /tmp/cleaner.json
+./build/cleaner serve -helper /tmp/cleaner-helper.sock -config /tmp/cleaner.json
 ```
 
 前端在 `web/`（Vue 3 + Naive UI），通过 `go:embed` 打入二进制。打包安装包：

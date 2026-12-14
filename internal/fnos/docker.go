@@ -17,32 +17,32 @@ type Docker struct {
 
 // Container 是容器的最小描述。
 type Container struct {
-	ID     string
-	Name   string
-	Image  string
-	Status string
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Image  string `json:"image"`
+	Status string `json:"status"`
 }
 
 // Image 是镜像的最小描述。
 type Image struct {
-	ID         string
-	Repository string
-	Tag        string
-	Size       string
+	ID         string `json:"id"`
+	Repository string `json:"repository"`
+	Tag        string `json:"tag"`
+	Size       string `json:"size"`
 }
 
 // Volume 是数据卷的最小描述。
 type Volume struct {
-	Name   string
-	Driver string
+	Name   string `json:"name"`
+	Driver string `json:"driver"`
 }
 
 // Snapshot 是一次 Docker 资源采集的结果。
 type Snapshot struct {
-	Containers     []Container
-	Images         []Image
-	Volumes        []Volume
-	DanglingVolume map[string]struct{}
+	Containers     []Container         `json:"containers"`
+	Images         []Image             `json:"images"`
+	Volumes        []Volume            `json:"volumes"`
+	DanglingVolume map[string]struct{} `json:"danglingVolume"`
 }
 
 // Inspect 采集容器、镜像与数据卷。

@@ -4,6 +4,7 @@ package task
 import (
 	"context"
 	"fmt"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -16,6 +17,13 @@ const (
 	Running Status = "running"
 	Done    Status = "done"
 	Failed  Status = "failed"
+)
+
+const (
+	// defaultRetention 是已完成任务在内存中的保留时长。
+	defaultRetention = 30 * time.Minute
+	// defaultMaxFinished 是内存中保留的已完成任务数量上限。
+	defaultMaxFinished = 5
 )
 
 // Snapshot 是任务在某一时刻的完整快照。
@@ -68,6 +76,11 @@ type Manager struct {
 	mu      sync.RWMutex
 	tasks   map[string]*entry
 	counter atomic.Uint64
+
+	// Retention 是已完成任务的保留时长，零值使用默认 30 分钟。
+	Retention time.Duration
+	// MaxFinished 是保留的已完成任务数量上限，零值使用默认 5。
+	MaxFinished int
 }
 
 // NewManager 构造任务管理器。
@@ -84,6 +97,7 @@ func (m *Manager) Start(kind string, run func(ctx context.Context, report func(p
 	}
 	m.mu.Lock()
 	m.tasks[id] = e
+	m.pruneLocked()
 	m.mu.Unlock()
 
 	go func() {
@@ -95,6 +109,7 @@ func (m *Manager) Start(kind string, run func(ctx context.Context, report func(p
 					s.FinishedAt = time.Now()
 					s.Percent = 100
 				})
+				m.finish(id)
 			}
 		}()
 
@@ -116,9 +131,60 @@ func (m *Manager) Start(kind string, run func(ctx context.Context, report func(p
 			s.Status = Done
 			s.Result = result
 		})
+		m.finish(id)
 	}()
 
 	return e.snapshot()
+}
+
+// finish 淘汰超额的已完成任务，并为当前任务安排到期删除。
+func (m *Manager) finish(id string) {
+	m.mu.Lock()
+	m.pruneLocked()
+	m.mu.Unlock()
+
+	ttl := m.Retention
+	if ttl <= 0 {
+		ttl = defaultRetention
+	}
+	time.AfterFunc(ttl, func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		e, ok := m.tasks[id]
+		if !ok || e.snapshot().Status == Running {
+			return
+		}
+		delete(m.tasks, id)
+	})
+}
+
+// pruneLocked 按完成时间保留最近的 MaxFinished 个任务，调用方需持有写锁。
+func (m *Manager) pruneLocked() {
+	limit := m.MaxFinished
+	if limit <= 0 {
+		limit = defaultMaxFinished
+	}
+
+	type finished struct {
+		id string
+		at time.Time
+	}
+	var done []finished
+	for id, e := range m.tasks {
+		snap := e.snapshot()
+		if snap.Status == Running {
+			continue
+		}
+		done = append(done, finished{id: id, at: snap.FinishedAt})
+	}
+	if len(done) <= limit {
+		return
+	}
+
+	sort.Slice(done, func(i, j int) bool { return done[i].at.Before(done[j].at) })
+	for _, item := range done[:len(done)-limit] {
+		delete(m.tasks, item.id)
+	}
 }
 
 // Get 读取任务当前快照。

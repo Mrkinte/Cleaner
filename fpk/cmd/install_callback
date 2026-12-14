@@ -6,7 +6,11 @@ if [ ! -x "${TRIM_APPDEST}/cleaner" ]; then
 fi
 
 if [ ! -x "${TRIM_APPDEST}/cleaner" ]; then
-    echo "未找到可执行的 cleaner 二进制，请重新打包" >&2
+    message="未找到可执行的 cleaner 二进制，请重新打包"
+    echo "${message}" >&2
+    if [ -n "${TRIM_TEMP_LOGFILE}" ]; then
+        echo "${message}" > "${TRIM_TEMP_LOGFILE}"
+    fi
     exit 1
 fi
 

@@ -101,6 +101,8 @@ export interface TaskSnapshot {
 export interface SystemInfo {
   uid: number
   isRoot: boolean
+  serviceUid: number
+  serviceUser: string
   volumes: string[]
   roots: Array<{ path: string; category: string; volume: string; scope: string }>
   capabilities: Record<string, boolean>

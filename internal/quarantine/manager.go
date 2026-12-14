@@ -3,28 +3,21 @@ package quarantine
 import (
 	"context"
 	"errors"
-	"fmt"
-	"os"
 	"path/filepath"
-	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
-
-// payloadDirName 是放在各存储空间根部的隔离负载目录名。
-const payloadDirName = ".cleaner-quarantine"
 
 // defaultRetention 在配置缺失或非法时使用。
 const defaultRetention = 7 * 24 * time.Hour
 
 // Target 是一个待隔离的目标。
 type Target struct {
-	Path      string
-	AppName   string
-	Category  string
-	Volume    string
-	SizeBytes int64
+	Path      string `json:"path"`
+	AppName   string `json:"appName"`
+	Category  string `json:"category"`
+	Volume    string `json:"volume"`
+	SizeBytes int64  `json:"sizeBytes"`
 }
 
 // Problem 描述某个目标被拒绝进入隔离流程的原因。
@@ -33,39 +26,32 @@ type Problem struct {
 	Reason string `json:"reason"`
 }
 
-// Manager 编排隔离、还原与释放。
+// Manager 编排隔离、还原与释放，并通过 Mover 执行文件系统操作。
+// 批次索引由本进程写入，Mover 只负责文件移动。
 type Manager struct {
-	Store   Store
-	Guard   Guard
-	DataDir string
-	Payload string
-	// Retention 返回当前保留时长，每次使用时取值，支持配置热更新。
+	Store     Store
+	Mover     Mover
 	Retention func() time.Duration
 
-	dataDev uint64
-	mu      sync.Mutex
+	mu sync.Mutex
 }
 
-// New 构造隔离管理器。dataDir 必须是可写目录，roots 是允许操作的受管根。
-// retention 按需调用，允许配置在运行期变更。
+// New 构造使用本地执行器的管理器。
 func New(dataDir string, roots []string, retention func() time.Duration) (*Manager, error) {
-	payload := filepath.Join(dataDir, "payload")
-	if err := os.MkdirAll(payload, 0o750); err != nil {
-		return nil, fmt.Errorf("创建隔离目录失败: %w", err)
-	}
-	dev, err := deviceOf(payload)
+	mover, err := NewLocalMover(dataDir, roots)
 	if err != nil {
 		return nil, err
 	}
+	return NewWithMover(filepath.Join(dataDir, "batches"), mover, retention), nil
+}
 
+// NewWithMover 用给定的执行器构造管理器，执行器可以指向特权进程。
+func NewWithMover(batchesDir string, mover Mover, retention func() time.Duration) *Manager {
 	return &Manager{
-		Store:     Store{Dir: filepath.Join(dataDir, "batches")},
-		Guard:     Guard{Roots: roots},
-		DataDir:   dataDir,
-		Payload:   payload,
+		Store:     Store{Dir: batchesDir},
+		Mover:     mover,
 		Retention: retention,
-		dataDev:   dev,
-	}, nil
+	}
 }
 
 // retention 返回当前保留时长，非法值回退到默认 7 天。
@@ -80,7 +66,7 @@ func (m *Manager) retention() time.Duration {
 }
 
 // Plan 校验目标并生成待执行的批次。此阶段不触碰任何文件。
-func (m *Manager) Plan(targets []Target) (*Batch, []Problem) {
+func (m *Manager) Plan(ctx context.Context, targets []Target) (*Batch, []Problem, error) {
 	now := time.Now()
 	batch := &Batch{
 		ID:        "q-" + now.Format("20060102-150405"),
@@ -88,42 +74,23 @@ func (m *Manager) Plan(targets []Target) (*Batch, []Problem) {
 		CreatedAt: now,
 		UpdatedAt: now,
 		ExpiresAt: now.Add(m.retention()),
-		Entries:   make([]Entry, 0, len(targets)),
+		Entries:   []Entry{},
 	}
 
-	problems := make([]Problem, 0)
-	seen := make(map[string]struct{}, len(targets))
-	seq := 0
-
-	for _, t := range targets {
-		if _, dup := seen[t.Path]; dup {
-			continue
-		}
-		seen[t.Path] = struct{}{}
-
-		if err := m.Guard.Validate(t.Path); err != nil {
-			problems = append(problems, Problem{Path: t.Path, Reason: err.Error()})
-			continue
-		}
-
-		seq++
-		id := fmt.Sprintf("%02d-%s", seq, sanitize(t.AppName))
-		batch.Entries = append(batch.Entries, Entry{
-			ID:           id,
-			AppName:      t.AppName,
-			Category:     t.Category,
-			Volume:       t.Volume,
-			OriginalPath: filepath.Clean(t.Path),
-			StoredPath:   filepath.Join(m.payloadRootFor(t.Path), batch.ID, id),
-			SizeBytes:    t.SizeBytes,
-			Status:       EntryPending,
-		})
+	if len(targets) == 0 {
+		batch.Status = BatchFailed
+		return batch, nil, nil
 	}
 
-	if len(batch.Entries) == 0 {
+	entries, problems, err := m.Mover.Plan(ctx, batch.ID, targets)
+	if err != nil {
+		return nil, nil, err
+	}
+	batch.Entries = entries
+	if len(entries) == 0 {
 		batch.Status = BatchFailed
 	}
-	return batch, problems
+	return batch, problems, nil
 }
 
 // Execute 逐个把目标移入隔离区。每一步都落盘，进程中断后可依据记录还原。
@@ -139,50 +106,21 @@ func (m *Manager) Execute(ctx context.Context, batch *Batch) error {
 		return err
 	}
 
-	for i := range batch.Entries {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		entry := &batch.Entries[i]
-		if entry.Status != EntryPending {
-			continue
-		}
-
-		if err := m.move(entry); err != nil {
-			entry.Status = EntryFailed
-			entry.Error = err.Error()
-		} else {
-			entry.Status = EntryMoved
-			entry.MovedAt = time.Now()
-		}
-		if err := m.Store.Save(batch); err != nil {
-			return err
-		}
+	indices, pending := selectEntries(batch.Entries, func(e Entry) bool {
+		return e.Status == EntryPending
+	})
+	if err := m.Mover.Move(ctx, pending, func(i int, entry Entry) error {
+		batch.Entries[indices[i]] = entry
+		return m.Store.Save(batch)
+	}); err != nil {
+		return err
 	}
 
 	batch.Status = summarize(batch)
 	return m.Store.Save(batch)
 }
 
-func (m *Manager) move(entry *Entry) error {
-	if err := os.MkdirAll(filepath.Dir(entry.StoredPath), 0o750); err != nil {
-		return fmt.Errorf("创建隔离目录失败: %w", err)
-	}
-	if _, err := os.Lstat(entry.StoredPath); err == nil {
-		return errors.New("隔离区目标已存在，疑似重复执行")
-	}
-
-	if err := os.Rename(entry.OriginalPath, entry.StoredPath); err != nil {
-		if errors.Is(err, syscall.EXDEV) {
-			return errors.New("源目录与隔离区不在同一设备，无法原子移动")
-		}
-		return err
-	}
-	return nil
-}
-
 // Restore 把批次里所有仍处于隔离状态的条目还原回原始位置。
-// 原始路径已被占用时跳过该条并记录原因，不会覆盖现有数据。
 func (m *Manager) Restore(ctx context.Context, id string) (*Batch, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -192,32 +130,15 @@ func (m *Manager) Restore(ctx context.Context, id string) (*Batch, error) {
 		return nil, err
 	}
 
-	for i := range batch.Entries {
-		if err := ctx.Err(); err != nil {
-			return batch, err
-		}
-		entry := &batch.Entries[i]
-		if entry.Status != EntryMoved {
-			continue
-		}
-
-		if _, err := os.Lstat(entry.OriginalPath); err == nil {
-			entry.Error = "原始路径已被占用，跳过还原"
-			continue
-		}
-		if err := os.MkdirAll(filepath.Dir(entry.OriginalPath), 0o750); err != nil {
-			entry.Error = err.Error()
-			continue
-		}
-		if err := os.Rename(entry.StoredPath, entry.OriginalPath); err != nil {
-			entry.Error = err.Error()
-			continue
-		}
-		entry.Status = EntryRestored
-		entry.Error = ""
+	indices, moved := selectEntries(batch.Entries, func(e Entry) bool {
+		return e.Status == EntryMoved
+	})
+	if err := m.Mover.Restore(ctx, moved, func(i int, entry Entry) error {
+		batch.Entries[indices[i]] = entry
+		return nil
+	}); err != nil {
+		return batch, err
 	}
-
-	m.pruneEmptyPayload(batch)
 
 	if batch.RestorableCount() > 0 {
 		batch.Status = BatchPartial
@@ -237,22 +158,14 @@ func (m *Manager) Purge(ctx context.Context, id string) (*Batch, error) {
 		return nil, err
 	}
 
-	for i := range batch.Entries {
-		if err := ctx.Err(); err != nil {
-			return batch, err
-		}
-		entry := &batch.Entries[i]
-		if entry.Status != EntryMoved && entry.Status != EntryFailed {
-			continue
-		}
-		if entry.Status == EntryFailed {
-			continue
-		}
-		if err := os.RemoveAll(filepath.Dir(entry.StoredPath)); err != nil {
-			entry.Error = err.Error()
-			continue
-		}
-		entry.Status = EntryPurged
+	indices, moved := selectEntries(batch.Entries, func(e Entry) bool {
+		return e.Status == EntryMoved
+	})
+	if err := m.Mover.Purge(ctx, moved, func(i int, entry Entry) error {
+		batch.Entries[indices[i]] = entry
+		return nil
+	}); err != nil {
+		return batch, err
 	}
 
 	batch.Status = BatchPurged
@@ -334,29 +247,18 @@ func (m *Manager) ClearArchives() (ClearResult, error) {
 	return result, nil
 }
 
-// payloadRootFor 按"同设备就近"决定隔离负载的落点，
-// 保证 os.Rename 不会跨设备。数据目录与目标不同设备时，
-// 退回到目标所在分区的挂载点，根分区落点为 /.cleaner-quarantine。
-func (m *Manager) payloadRootFor(path string) string {
-	if dev, err := deviceOf(path); err == nil && dev == m.dataDev {
-		return m.Payload
+// selectEntries 按条件筛出条目，同时返回其原始下标。
+func selectEntries(entries []Entry, keep func(Entry) bool) ([]int, []Entry) {
+	indices := make([]int, 0, len(entries))
+	subset := make([]Entry, 0, len(entries))
+	for i, entry := range entries {
+		if !keep(entry) {
+			continue
+		}
+		indices = append(indices, i)
+		subset = append(subset, entry)
 	}
-	mount := mountPointOf(path)
-	if mount == "" {
-		return m.Payload
-	}
-	return filepath.Join(mount, payloadDirName)
-}
-
-// pruneEmptyPayload 清理还原后留下的空批次目录。
-func (m *Manager) pruneEmptyPayload(batch *Batch) {
-	dirs := make(map[string]struct{})
-	for _, e := range batch.Entries {
-		dirs[filepath.Dir(e.StoredPath)] = struct{}{}
-	}
-	for dir := range dirs {
-		_ = os.Remove(dir) // 仅在为空时成功
-	}
+	return indices, subset
 }
 
 func summarize(batch *Batch) BatchStatus {
@@ -377,56 +279,4 @@ func summarize(batch *Batch) BatchStatus {
 	default:
 		return BatchActive
 	}
-}
-
-func deviceOf(path string) (uint64, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return 0, err
-	}
-	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok {
-		return 0, errors.New("无法获取设备号")
-	}
-	return uint64(st.Dev), nil
-}
-
-// mountPointOf 向上回溯到设备切换的那一层，即挂载点。
-func mountPointOf(path string) string {
-	dev, err := deviceOf(path)
-	if err != nil {
-		return ""
-	}
-	cur := filepath.Clean(path)
-	for {
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return cur
-		}
-		pdev, err := deviceOf(parent)
-		if err != nil || pdev != dev {
-			return cur
-		}
-		cur = parent
-	}
-}
-
-func sanitize(name string) string {
-	if name == "" {
-		return "item"
-	}
-	var b strings.Builder
-	for _, r := range name {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_', r == '.':
-			b.WriteRune(r)
-		default:
-			b.WriteRune('-')
-		}
-	}
-	out := strings.Trim(b.String(), "-.")
-	if out == "" {
-		return "item"
-	}
-	return out
 }

@@ -10,16 +10,17 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"os/user"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/marjin/cleaner/internal/config"
-	"github.com/marjin/cleaner/internal/fnos"
 	"github.com/marjin/cleaner/internal/model"
-	"github.com/marjin/cleaner/internal/platform"
+	"github.com/marjin/cleaner/internal/privsep"
 	"github.com/marjin/cleaner/internal/quarantine"
 	"github.com/marjin/cleaner/internal/scan"
 	"github.com/marjin/cleaner/internal/store"
@@ -30,24 +31,18 @@ import (
 // hexColorPattern 是主题色的合法格式。
 var hexColorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
-// Server 聚合 HTTP 层所需依赖。
+// Server 聚合 HTTP 层所需依赖。特权操作一律经由 Engine 执行。
 type Server struct {
-	Config     *config.Holder
-	ConfigPath string
-	Scanner    *scan.Scanner
-	Store      store.Store
-	Tasks      *task.Manager
-	Assets     fs.FS
-	Layout     fnos.Layout
-	Trash      fnos.Trash
-	Docker     *fnos.Docker
-	Junk       fnos.Junk
-	Quarantine *quarantine.Manager
-	Update     *update.Service
-	Version    string
-	// BasePath 是反向代理前缀，例如 /app/cleaner；为空时按根路径服务。
-	BasePath string
-	// GatewayAuth 启用飞牛统一网关鉴权，要求请求携带管理员身份 Header。
+	Config      *config.Holder
+	ConfigPath  string
+	Engine      privsep.Engine
+	Store       store.Store
+	Tasks       *task.Manager
+	Assets      fs.FS
+	Quarantine  *quarantine.Manager
+	Update      *update.Service
+	Version     string
+	BasePath    string
 	GatewayAuth bool
 
 	junkMu     sync.RWMutex
@@ -182,40 +177,42 @@ func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
-type rootInfo struct {
-	Path     string `json:"path"`
-	Category string `json:"category"`
-	Volume   string `json:"volume"`
-	Scope    string `json:"scope"`
+// systemResponse 在特权执行器环境信息上补充 Web 进程自身的运行身份。
+type systemResponse struct {
+	privsep.SystemInfo
+	ServiceUID  int    `json:"serviceUid"`
+	ServiceUser string `json:"serviceUser"`
 }
 
-func (s *Server) handleSystem(w http.ResponseWriter, _ *http.Request) {
-	roots := s.Layout.ManagedRoots()
-	infos := make([]rootInfo, 0, len(roots))
-	for _, r := range roots {
-		infos = append(infos, rootInfo{Path: r.Path, Category: r.Category, Volume: r.Volume, Scope: r.Scope})
-	}
+func (s *Server) handleSystem(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
 
-	writeJSON(w, http.StatusOK, map[string]any{
-		"uid":     os.Getuid(),
-		"isRoot":  os.Geteuid() == 0,
-		"volumes": s.Layout.Volumes,
-		"roots":   infos,
-		"capabilities": map[string]bool{
-			"psql":         platform.Available("psql"),
-			"docker":       platform.Available("docker"),
-			"ss":           platform.Available("ss"),
-			"systemctl":    platform.Available("systemctl"),
-			"appcenterCli": platform.Available("/usr/trim/bin/appcenter-cli"),
-		},
+	info, err := s.Engine.System(ctx)
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, systemResponse{
+		SystemInfo:  info,
+		ServiceUID:  os.Getuid(),
+		ServiceUser: serviceUserName(),
 	})
+}
+
+func serviceUserName() string {
+	account, err := user.Current()
+	if err != nil {
+		return strconv.Itoa(os.Getuid())
+	}
+	return account.Username
 }
 
 func (s *Server) handleConfig(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, s.cfg())
 }
 
-// handleConfigUpdate 持久化可变配置项。监听地址与数据目录需重启生效，不接受热改。
+// handleConfigUpdate 持久化可变配置项；监听地址与数据目录不可修改。
 func (s *Server) handleConfigUpdate(w http.ResponseWriter, r *http.Request) {
 	var incoming config.Config
 	if err := json.NewDecoder(r.Body).Decode(&incoming); err != nil {
@@ -257,10 +254,14 @@ func (s *Server) handleTrashPurge(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "请求体解析失败: "+err.Error())
 		return
 	}
+	if len(req.Paths) == 0 {
+		writeError(w, http.StatusBadRequest, "未指定要删除的条目")
+		return
+	}
 
-	result, err := s.Trash.PurgePaths(r.Context(), req.Paths, req.DryRun)
+	result, err := s.Engine.TrashPurgePaths(r.Context(), req.Paths, req.DryRun)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeEngineError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
@@ -270,14 +271,14 @@ func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
-	apps, source, err := s.Scanner.LoadInstalled(ctx)
+	result, err := s.Engine.Installed(ctx)
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, err.Error())
+		writeEngineError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"source": source,
-		"apps":   apps,
+		"source": result.Source,
+		"apps":   result.Apps,
 	})
 }
 
@@ -292,7 +293,7 @@ func (s *Server) handleScanList(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) handleScanStart(w http.ResponseWriter, _ *http.Request) {
 	snap := s.Tasks.Start("scan", func(ctx context.Context, report func(int, string)) (any, error) {
-		rep, err := s.Scanner.Run(ctx, func(p scan.Progress) {
+		rep, err := s.Engine.Scan(ctx, s.cfg().Whitelist, func(p privsep.Progress) {
 			report(p.Percent, p.Message)
 		})
 		if err != nil {
@@ -378,11 +379,6 @@ type cleanupRequest struct {
 // handleCleanup 依据一次扫描结果把选中的条目移入隔离区。
 // 默认 dryRun，必须显式传 false 才会真正移动文件。
 func (s *Server) handleCleanup(w http.ResponseWriter, r *http.Request) {
-	if s.Quarantine == nil {
-		writeError(w, http.StatusServiceUnavailable, "隔离区不可用，请检查数据目录权限")
-		return
-	}
-
 	var req cleanupRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "请求体解析失败: "+err.Error())
@@ -426,7 +422,11 @@ func (s *Server) handleCleanup(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	batch, problems := s.Quarantine.Plan(targets)
+	batch, problems, err := s.Quarantine.Plan(r.Context(), targets)
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
 	executed := false
 
 	if !req.DryRun && len(batch.Entries) > 0 {
@@ -447,7 +447,9 @@ func (s *Server) handleCleanup(w http.ResponseWriter, r *http.Request) {
 // handleJunkScan 启动一次跨系统垃圾文件扫描，结果保留在内存中供删除校验使用。
 func (s *Server) handleJunkScan(w http.ResponseWriter, _ *http.Request) {
 	snap := s.Tasks.Start("junk", func(ctx context.Context, report func(int, string)) (any, error) {
-		rep, err := s.Junk.Scan(ctx, report)
+		rep, err := s.Engine.JunkScan(ctx, func(p privsep.Progress) {
+			report(p.Percent, p.Message)
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -516,7 +518,11 @@ func (s *Server) handleJunkDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result := s.Junk.Delete(paths, !req.Execute)
+	result, err := s.Engine.JunkDelete(r.Context(), paths, !req.Execute)
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
 
 	// 删除成功后同步收缩内存中的扫描结果。
 	if result.Executed && result.Removed > 0 {
@@ -574,20 +580,15 @@ type dockerPruneRequest struct {
 // handleDockerPrune 删除容器与镜像。请求中的 ID 必须与服务端重新采集的可清理集合
 // 求交集，避免用过期快照删除已在运行的容器。
 func (s *Server) handleDockerPrune(w http.ResponseWriter, r *http.Request) {
-	if s.Docker == nil {
-		writeError(w, http.StatusServiceUnavailable, "Docker 适配器不可用")
-		return
-	}
-
 	var req dockerPruneRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "请求体解析失败: "+err.Error())
 		return
 	}
 
-	snapshot, err := s.Docker.Inspect(r.Context())
+	snapshot, err := s.Engine.DockerInspect(r.Context())
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, "Docker 采集失败: "+err.Error())
+		writeEngineError(w, err)
 		return
 	}
 	allowedContainers, allowedImages := scan.SplitCleanable(snapshot)
@@ -601,9 +602,9 @@ func (s *Server) handleDockerPrune(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := s.Docker.Prune(r.Context(), containers, images, req.DryRun)
+	result, err := s.Engine.DockerPrune(r.Context(), containers, images, req.DryRun)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeEngineError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -630,10 +631,6 @@ func intersect(requested, allowed []string) []string {
 }
 
 func (s *Server) handleBatchList(w http.ResponseWriter, _ *http.Request) {
-	if s.Quarantine == nil {
-		writeError(w, http.StatusServiceUnavailable, "隔离区不可用")
-		return
-	}
 	batches, err := s.Quarantine.List()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -646,10 +643,6 @@ func (s *Server) handleBatchList(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleBatchGet(w http.ResponseWriter, r *http.Request) {
-	if s.Quarantine == nil {
-		writeError(w, http.StatusServiceUnavailable, "隔离区不可用")
-		return
-	}
 	batch, err := s.Quarantine.Load(r.PathValue("id"))
 	if err != nil {
 		writeError(w, http.StatusNotFound, "批次不存在")
@@ -659,10 +652,6 @@ func (s *Server) handleBatchGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleBatchRestore(w http.ResponseWriter, r *http.Request) {
-	if s.Quarantine == nil {
-		writeError(w, http.StatusServiceUnavailable, "隔离区不可用")
-		return
-	}
 	batch, err := s.Quarantine.Restore(r.Context(), r.PathValue("id"))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -672,10 +661,6 @@ func (s *Server) handleBatchRestore(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleBatchPurge(w http.ResponseWriter, r *http.Request) {
-	if s.Quarantine == nil {
-		writeError(w, http.StatusServiceUnavailable, "隔离区不可用")
-		return
-	}
 	batch, err := s.Quarantine.Purge(r.Context(), r.PathValue("id"))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -686,10 +671,6 @@ func (s *Server) handleBatchPurge(w http.ResponseWriter, r *http.Request) {
 
 // handleBatchDelete 删除已结束批次的记录，不影响隔离负载。
 func (s *Server) handleBatchDelete(w http.ResponseWriter, r *http.Request) {
-	if s.Quarantine == nil {
-		writeError(w, http.StatusServiceUnavailable, "隔离区不可用")
-		return
-	}
 	id := r.PathValue("id")
 	if err := s.Quarantine.DeleteArchive(id); err != nil {
 		if os.IsNotExist(err) {
@@ -704,10 +685,6 @@ func (s *Server) handleBatchDelete(w http.ResponseWriter, r *http.Request) {
 
 // handleBatchClear 一键清理所有已结束批次的记录，仍持有隔离负载的批次会被跳过。
 func (s *Server) handleBatchClear(w http.ResponseWriter, _ *http.Request) {
-	if s.Quarantine == nil {
-		writeError(w, http.StatusServiceUnavailable, "隔离区不可用")
-		return
-	}
 	result, err := s.Quarantine.ClearArchives()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -786,4 +763,16 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 
 func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, map[string]string{"error": message})
+}
+
+// writeEngineError 把特权执行的错误分类映射为 HTTP 状态码。
+func writeEngineError(w http.ResponseWriter, err error) {
+	switch privsep.ErrorCode(err) {
+	case privsep.CodeUnavailable:
+		writeError(w, http.StatusServiceUnavailable, err.Error())
+	case privsep.CodeInvalid:
+		writeError(w, http.StatusBadRequest, err.Error())
+	default:
+		writeError(w, http.StatusInternalServerError, err.Error())
+	}
 }

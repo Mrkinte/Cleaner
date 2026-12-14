@@ -1,100 +1,178 @@
 #!/bin/bash
 
+APP="${TRIM_APPDEST}/cleaner"
+DATA_DIR="${TRIM_PKGVAR}/data"
+CONFIG_FILE="${DATA_DIR}/config.json"
 LOG_FILE="${TRIM_PKGVAR}/info.log"
-PID_FILE="${TRIM_PKGVAR}/app.pid"
-CONFIG_FILE="${TRIM_PKGVAR}/config.json"
+APP_PID="${TRIM_PKGVAR}/app.pid"
+HELPER_PID="${TRIM_PKGVAR}/helper.pid"
+APP_SOCKET="${TRIM_APPDEST}/app.sock"
+HELPER_SOCKET="${TRIM_PKGVAR}/helper.sock"
 
-# 首次启动写入最小配置：数据目录放在包可写目录，避免依赖 /var/lib/cleaner。
-mkdir -p "${TRIM_PKGVAR}/data"
-if [ ! -f "${CONFIG_FILE}" ]; then
-    printf '{"dataDir":"%s"}\n' "${TRIM_PKGVAR}/data" > "${CONFIG_FILE}"
+# 用独立名称的符号链接启动，资源管理器据此区分两个进程。
+HELPER_BIN="${TRIM_PKGVAR}/cleaner-helper"
+SERVE_BIN="${TRIM_PKGVAR}/cleaner-serve"
+
+PKG_USER="${TRIM_USERNAME}"
+PKG_GROUP=""
+if [ -n "${PKG_USER}" ]; then
+    PKG_GROUP="$(id -gn "${PKG_USER}" 2>/dev/null || echo "${PKG_USER}")"
 fi
-
-# 统一网关：只监听 target/app.sock，由飞牛校验登录态并转发管理员 Header。
-CMD="exec \"${TRIM_APPDEST}/cleaner\" serve -config \"${CONFIG_FILE}\" -socket \"${TRIM_APPDEST}/app.sock\" -base-path /app/cleaner -gateway"
 
 log_msg() {
     echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "${LOG_FILE}"
 }
 
-start_process() {
-    if status; then
+# 失败信息同时写入 TRIM_TEMP_LOGFILE，供应用中心展示给用户。
+fail() {
+    log_msg "$1"
+    if [ -n "${TRIM_TEMP_LOGFILE}" ]; then
+        echo "$1" > "${TRIM_TEMP_LOGFILE}"
+    fi
+    exit 1
+}
+
+# scans 与 batches 由 Web 进程写入，升级前属 root，需要交还包用户；
+# payload 由 helper 写入，不改归属。
+mkdir -p "${DATA_DIR}/scans" "${DATA_DIR}/batches"
+if [ -n "${PKG_USER}" ]; then
+    chown -R "${PKG_USER}:${PKG_GROUP}" "${DATA_DIR}/scans" "${DATA_DIR}/batches" ||
+        log_msg "数据目录归属设置失败，Web 进程可能无法写入"
+    chown "${PKG_USER}:${PKG_GROUP}" "${DATA_DIR}" ||
+        log_msg "数据目录归属设置失败，Web 进程可能无法写入"
+fi
+
+# 旧版本配置放在包目录，迁移到数据目录以便 Web 进程可写。
+LEGACY_CONFIG="${TRIM_PKGVAR}/config.json"
+if [ ! -f "${CONFIG_FILE}" ] && [ -f "${LEGACY_CONFIG}" ]; then
+    cp "${LEGACY_CONFIG}" "${CONFIG_FILE}"
+fi
+
+if [ ! -f "${CONFIG_FILE}" ]; then
+    printf '{"dataDir":"%s"}\n' "${DATA_DIR}" > "${CONFIG_FILE}"
+fi
+if [ -n "${PKG_USER}" ]; then
+    chown "${PKG_USER}:${PKG_GROUP}" "${CONFIG_FILE}" ||
+        log_msg "配置文件归属设置失败，Web 进程可能无法保存设置"
+fi
+
+prepare_links() {
+    if ln -sf "${APP}" "${HELPER_BIN}" 2>/dev/null && ln -sf "${APP}" "${SERVE_BIN}" 2>/dev/null; then
+        return 0
+    fi
+    log_msg "进程别名创建失败，回退到包内二进制"
+    rm -f "${HELPER_BIN}" "${SERVE_BIN}" 2>/dev/null
+    HELPER_BIN="${APP}"
+    SERVE_BIN="${APP}"
+}
+
+read_pid() {
+    head -n 1 "$1" 2>/dev/null | tr -d '[:space:]'
+}
+
+check_process() {
+    [ -n "$1" ] && kill -0 "$1" 2>/dev/null
+}
+
+process_status() {
+    local pid
+    pid="$(read_pid "$1")"
+    if check_process "${pid}"; then
+        return 0
+    fi
+    rm -f "$1"
+    return 1
+}
+
+stop_pid_file() {
+    local file="$1" pid count=0
+
+    if ! process_status "${file}"; then
+        return 0
+    fi
+
+    pid="$(read_pid "${file}")"
+    log_msg "send TERM signal to PID:${pid}..."
+    kill -TERM "${pid}" 2>/dev/null
+    while check_process "${pid}" && [ "${count}" -lt 10 ]; do
+        sleep 1
+        count=$((count + 1))
+        log_msg "waiting process terminal... (${count}s/10s)"
+    done
+
+    if check_process "${pid}"; then
+        log_msg "send KILL signal to PID:${pid}..."
+        kill -KILL "${pid}" 2>/dev/null
+    fi
+    rm -f "${file}"
+}
+
+start_helper() {
+    local count=0 cmd
+
+    if process_status "${HELPER_PID}"; then
+        return 0
+    fi
+
+    log_msg "Starting helper ..."
+    cmd="exec \"${HELPER_BIN}\" helper -config \"${CONFIG_FILE}\" -socket \"${HELPER_SOCKET}\" -user \"${PKG_USER}\""
+    bash -c "${cmd}" >> "${LOG_FILE}" 2>&1 &
+    printf "%s" "$!" > "${HELPER_PID}"
+
+    while [ ! -S "${HELPER_SOCKET}" ] && [ "${count}" -lt 25 ]; do
+        sleep 0.2
+        count=$((count + 1))
+    done
+    [ -S "${HELPER_SOCKET}" ]
+}
+
+start_app() {
+    local count=0 cmd
+
+    if process_status "${APP_PID}"; then
         return 0
     fi
 
     log_msg "Starting process ..."
-    bash -c "${CMD}" >> "${LOG_FILE}" 2>&1 &
-    printf "%s" "$!" > "${PID_FILE}"
-    return 0
-}
-
-stop_process() {
-    log_msg "Stopping process ..."
-
-    if [ -r "${PID_FILE}" ]; then
-        pid=$(head -n 1 "${PID_FILE}" | tr -d '[:space:]')
-
-        log_msg "pid=${pid}"
-        if ! check_process "${pid}"; then
-            rm -f "${PID_FILE}"
-            log_msg "remove pid file 1"
-            return
-        fi
-
-        log_msg "send TERM signal to PID:${pid}..."
-        kill -TERM "${pid}" >> "${LOG_FILE}" 2>&1
-
-        local count=0
-        while check_process "${pid}" && [ "$count" -lt 10 ]; do
-            sleep 1
-            count=$((count + 1))
-            log_msg "waiting process terminal... (${count}s/10s)"
-        done
-
-        if check_process "${pid}"; then
-            log_msg "send KILL signal to PID:${pid}..."
-            kill -KILL "${pid}"
-            sleep 1
-            rm -f "${PID_FILE}"
-        else
-            log_msg "process killed... "
-        fi
-    fi
-
-    return 0
-}
-
-check_process() {
-    local pid=$1
-    if kill -0 "${pid}" 2>/dev/null; then
-        return 0
+    rm -f "${APP_SOCKET}"
+    # 统一网关：只监听 target/app.sock，由飞牛校验登录态并转发管理员 Header。
+    cmd="exec \"${SERVE_BIN}\" serve -config \"${CONFIG_FILE}\" -helper \"${HELPER_SOCKET}\" -socket \"${APP_SOCKET}\" -base-path /app/cleaner -gateway"
+    if [ -n "${PKG_USER}" ] && command -v runuser >/dev/null 2>&1; then
+        runuser -u "${PKG_USER}" -- bash -c "${cmd}" >> "${LOG_FILE}" 2>&1 &
     else
-        return 1
+        log_msg "未能降权到包用户，以当前身份启动"
+        bash -c "${cmd}" >> "${LOG_FILE}" 2>&1 &
     fi
+    printf "%s" "$!" > "${APP_PID}"
+
+    while [ ! -S "${APP_SOCKET}" ] && [ "${count}" -lt 50 ]; do
+        if ! process_status "${APP_PID}"; then
+            return 1
+        fi
+        sleep 0.2
+        count=$((count + 1))
+    done
+    [ -S "${APP_SOCKET}" ]
 }
 
-status() {
-    if [ -f "${PID_FILE}" ]; then
-        pid=$(head -n 1 "${PID_FILE}" | tr -d '[:space:]')
-        if check_process "${pid}"; then
-            return 0
-        else
-            rm -f "${PID_FILE}"
-        fi
-    fi
-
-    return 1
+stop_all() {
+    log_msg "Stopping process ..."
+    stop_pid_file "${APP_PID}"
+    stop_pid_file "${HELPER_PID}"
+    rm -f "${APP_SOCKET}" "${HELPER_SOCKET}"
 }
 
 case $1 in
 start)
-    start_process
+    prepare_links
+    start_helper || fail "特权执行器启动失败，请查看日志后重试"
+    start_app || fail "Cleaner 启动失败，请查看日志后重试"
     ;;
 stop)
-    stop_process
+    stop_all
     ;;
 status)
-    if status; then
+    if process_status "${APP_PID}"; then
         exit 0
     else
         exit 3

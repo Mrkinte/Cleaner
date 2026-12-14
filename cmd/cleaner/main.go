@@ -1,15 +1,17 @@
 // cleaner 是飞牛 fnOS 的应用卸载残留清理工具。
 //
-//	cleaner scan   一次性扫描并输出报告
-//	cleaner serve  启动 Web 服务
+//	cleaner scan    一次性扫描并输出报告
+//	cleaner serve   启动 Web 服务
+//	cleaner helper  以 root 运行特权执行器
 //
-// 扫描与清理都需要 root 权限：飞牛的应用目录与回收站存在大量 0700 / 000 权限目录，
-// 且权威清单需要读取 PostgreSQL。
+// 飞牛的应用目录与回收站存在大量 0700 / 000 权限目录，权威清单需要读取 PostgreSQL，
+// 因此扫描与清理由 root 的 helper 执行；serve 以包用户运行，通过本地 Socket 调用 helper。
 package main
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -25,6 +27,7 @@ import (
 	"github.com/marjin/cleaner/internal/fnos"
 	"github.com/marjin/cleaner/internal/httpapi"
 	"github.com/marjin/cleaner/internal/model"
+	"github.com/marjin/cleaner/internal/privsep"
 	"github.com/marjin/cleaner/internal/quarantine"
 	"github.com/marjin/cleaner/internal/scan"
 	"github.com/marjin/cleaner/internal/scheduler"
@@ -56,6 +59,8 @@ func main() {
 		err = runDocker(os.Args[2:])
 	case "serve":
 		err = runServe(os.Args[2:])
+	case "helper":
+		err = runHelper(os.Args[2:])
 	case "version":
 		fmt.Println(version)
 	case "help", "-h", "--help":
@@ -82,12 +87,14 @@ func usage() {
   cleaner quarantine purge   <批次ID>
   cleaner trash      purge [--days N] [--yes]
   cleaner docker     prune [--yes]
-  cleaner serve      [--listen ADDR] [--socket PATH --base-path PREFIX --gateway] [--config PATH]
+  cleaner serve      [--listen ADDR] [--socket PATH --base-path PREFIX --gateway] [--helper PATH] [--config PATH]
+  cleaner helper     --socket PATH [--user NAME] [--config PATH]
   cleaner version
 
 说明:
   清理不是删除，而是移入隔离区（原子 rename），可用 restore 还原。
   clean 默认只预览，必须显式加 --yes 才执行。
+  serve 以包用户运行时需通过 --helper 连接以 root 运行的特权执行器。
   扫描与清理需要 root 权限，非 root 运行时部分信息会缺失。
 `, version)
 }
@@ -141,6 +148,7 @@ func runServe(args []string) error {
 	socket := fs.String("socket", "", "监听 Unix Socket 路径，供飞牛统一网关转发")
 	basePath := fs.String("base-path", "", "URL 前缀，例如 /app/cleaner")
 	gateway := fs.Bool("gateway", false, "启用飞牛网关鉴权，仅允许管理员访问")
+	helperSocket := fs.String("helper", "", "特权执行器 Socket 路径，为空时在进程内执行")
 	_ = fs.Parse(args)
 
 	if *socket != "" && *listen != "" {
@@ -166,54 +174,54 @@ func runServe(args []string) error {
 	if *cfgPath == "" {
 		*cfgPath = cfg.DefaultPath()
 	}
-	layout := fnos.NewLayout()
 	holder := config.NewHolder(cfg)
+
+	engine, err := newEngine(*helperSocket, cfg.DataDir)
+	if err != nil {
+		return err
+	}
+	if *helperSocket != "" {
+		pingCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		if _, err := engine.System(pingCtx); err != nil {
+			fmt.Fprintln(os.Stderr, "警告: 特权执行器不可用:", err)
+		}
+		cancel()
+	}
 
 	srv := &httpapi.Server{
 		Config:      holder,
 		ConfigPath:  *cfgPath,
-		Scanner:     app.NewScanner(holder),
+		Engine:      engine,
 		Store:       st,
 		Tasks:       task.NewManager(),
 		Assets:      web.FS(),
-		Layout:      layout,
-		Trash:       fnos.Trash{Layout: layout},
-		Docker:      app.NewDocker(),
-		Junk:        fnos.Junk{Layout: layout},
+		Quarantine:  app.NewManagedQuarantine(holder, engine),
 		Version:     version,
 		Update:      update.New(version),
 		BasePath:    *basePath,
 		GatewayAuth: *gateway,
 	}
 
-	manager, qerr := app.NewQuarantine(holder)
-	if qerr != nil {
-		fmt.Fprintln(os.Stderr, "警告: 隔离区不可用:", qerr)
-	} else {
-		srv.Quarantine = manager
-	}
+	manager := srv.Quarantine
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	sch := &scheduler.Scheduler{}
-	if manager != nil {
-		sch.Jobs = append(sch.Jobs, scheduler.Job{
-			Name:     "隔离区过期释放",
-			Interval: time.Hour,
-			Run: func(ctx context.Context) {
-				ids, err := manager.Expire(ctx, time.Now())
-				if err != nil {
-					log.Printf("隔离区过期释放失败: %v", err)
-					return
-				}
-				if len(ids) > 0 {
-					log.Printf("已释放过期隔离批次: %v", ids)
-				}
-			},
-		})
-	}
-	trashJob := fnos.Trash{Layout: layout}
+	sch.Jobs = append(sch.Jobs, scheduler.Job{
+		Name:     "隔离区过期释放",
+		Interval: time.Hour,
+		Run: func(ctx context.Context) {
+			ids, err := manager.Expire(ctx, time.Now())
+			if err != nil {
+				log.Printf("隔离区过期释放失败: %v", err)
+				return
+			}
+			if len(ids) > 0 {
+				log.Printf("已释放过期隔离批次: %v", ids)
+			}
+		},
+	})
 	sch.Jobs = append(sch.Jobs, scheduler.Job{
 		Name:     "回收站自动清理",
 		Interval: 24 * time.Hour,
@@ -222,7 +230,7 @@ func runServe(args []string) error {
 			if !current.TrashAutoPurge {
 				return
 			}
-			result, err := trashJob.PurgeOlderThan(ctx, current.TrashRetentionDays, false, time.Now())
+			result, err := engine.TrashPurgeExpired(ctx, current.TrashRetentionDays, false, time.Now())
 			if err != nil {
 				log.Printf("回收站清理失败: %v", err)
 				return
@@ -238,7 +246,7 @@ func runServe(args []string) error {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
-	// 收到 SIGTERM/SIGINT 时优雅退出，同时让 Unix Socket 文件得以清理。
+	// 收到终止信号后停止接收新请求，并等待在途请求结束。
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -246,8 +254,8 @@ func runServe(args []string) error {
 		_ = httpServer.Shutdown(shutdownCtx)
 	}()
 
-	if os.Geteuid() != 0 {
-		fmt.Fprintln(os.Stderr, "警告: 当前非 root 运行，权威清单与部分目录可能读取失败")
+	if *helperSocket == "" && os.Geteuid() != 0 {
+		fmt.Fprintln(os.Stderr, "警告: 未配置 -helper 且当前非 root 运行，特权操作将失败")
 	}
 
 	if *socket != "" {
@@ -263,11 +271,68 @@ func runServe(args []string) error {
 			return fmt.Errorf("设置 Socket 权限失败: %w", err)
 		}
 		fmt.Fprintf(os.Stderr, "cleaner 已启动: unix %s（前缀 %s）\n", *socket, srv.BasePath)
-		return httpServer.Serve(listener)
+		return ignoreServerClosed(httpServer.Serve(listener))
 	}
 
 	fmt.Fprintf(os.Stderr, "cleaner 已启动: http://%s\n", cfg.Listen)
-	return httpServer.ListenAndServe()
+	return ignoreServerClosed(httpServer.ListenAndServe())
+}
+
+// ignoreServerClosed 把优雅退出视为正常结束。
+func ignoreServerClosed(err error) error {
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}
+
+// newEngine 在配置 helper Socket 时返回 Socket 客户端，否则返回本地实现。
+func newEngine(helperSocket, dataDir string) (privsep.Engine, error) {
+	if helperSocket != "" {
+		return privsep.NewClient(helperSocket), nil
+	}
+	return app.NewService(dataDir)
+}
+
+// runHelper 启动特权执行器，由 root 运行，只接受本地 Socket 调用。
+func runHelper(args []string) error {
+	fs := flag.NewFlagSet("helper", flag.ExitOnError)
+	cfgPath := fs.String("config", "", "配置文件路径")
+	socket := fs.String("socket", "", "监听 Unix Socket 路径")
+	username := fs.String("user", "", "允许连接的用户名，默认为不校验")
+	_ = fs.Parse(args)
+
+	cfg, err := config.Load(*cfgPath)
+	if err != nil {
+		return err
+	}
+	service, err := app.NewService(cfg.DataDir)
+	if err != nil {
+		return err
+	}
+	allowedUID, err := privsep.LookupUID(*username)
+	if err != nil {
+		return fmt.Errorf("解析用户失败: %w", err)
+	}
+
+	listener, err := privsep.Listen(*socket, *username)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_ = listener.Close()
+		_ = os.Remove(*socket)
+	}()
+
+	if os.Geteuid() != 0 {
+		fmt.Fprintln(os.Stderr, "警告: helper 未以 root 运行，特权操作可能失败")
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	fmt.Fprintf(os.Stderr, "cleaner helper 已启动: unix %s\n", *socket)
+	return (&privsep.Server{Engine: service, AllowedUID: allowedUID}).Serve(ctx, listener)
 }
 
 // runClean 扫描后把符合条件的残留移入隔离区。
@@ -314,7 +379,10 @@ func runClean(args []string) error {
 		return nil
 	}
 
-	batch, problems := manager.Plan(targets)
+	batch, problems, err := manager.Plan(context.Background(), targets)
+	if err != nil {
+		return err
+	}
 	for _, p := range problems {
 		fmt.Fprintf(os.Stderr, "跳过 %s: %s\n", p.Path, p.Reason)
 	}
