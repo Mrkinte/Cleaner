@@ -314,11 +314,18 @@ func (j Junk) scanVolume(ctx context.Context, vol string, mounts map[string]stru
 
 // JunkDeleteResult 是一次垃圾文件删除的统计。
 type JunkDeleteResult struct {
-	Removed     int      `json:"removed"`
-	Bytes       int64    `json:"bytes"`
-	Failed      int      `json:"failed"`
-	FailedPaths []string `json:"failedPaths,omitempty"`
-	Executed    bool     `json:"executed"`
+	Removed     int           `json:"removed"`
+	Bytes       int64         `json:"bytes"`
+	Failed      int           `json:"failed"`
+	FailedPaths []string      `json:"failedPaths,omitempty"`
+	FailedItems []JunkFailure `json:"failedItems,omitempty"`
+	Executed    bool          `json:"executed"`
+}
+
+// JunkFailure 是一个删除失败的条目及原因。
+type JunkFailure struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
 }
 
 // Delete 删除给定的垃圾文件。dryRun 为 true 时只统计不删除。
@@ -328,22 +335,22 @@ func (j Junk) Delete(paths []string, dryRun bool) JunkDeleteResult {
 	for _, raw := range paths {
 		clean := filepath.Clean(raw)
 		if !j.insideVolume(clean) {
-			result.fail(clean)
+			result.fail(clean, "不在存储空间内")
 			continue
 		}
 
 		info, err := os.Lstat(clean)
 		if err != nil {
-			result.fail(clean)
+			result.fail(clean, "无法访问: "+err.Error())
 			continue
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
-			result.fail(clean)
+			result.fail(clean, "符号链接")
 			continue
 		}
 		kind, matched := MatchJunk(filepath.Base(clean), info.IsDir())
 		if !matched || !verifyJunk(clean, kind, info.IsDir()) {
-			result.fail(clean)
+			result.fail(clean, "名称或内容与垃圾规则不符")
 			continue
 		}
 
@@ -361,7 +368,7 @@ func (j Junk) Delete(paths []string, dryRun bool) JunkDeleteResult {
 				err = os.Remove(clean)
 			}
 			if err != nil {
-				result.fail(clean)
+				result.fail(clean, err.Error())
 				continue
 			}
 		}
@@ -372,11 +379,13 @@ func (j Junk) Delete(paths []string, dryRun bool) JunkDeleteResult {
 	return result
 }
 
-func (r *JunkDeleteResult) fail(path string) {
+func (r *JunkDeleteResult) fail(path, reason string) {
 	r.Failed++
-	if len(r.FailedPaths) < maxJunkWarnings {
-		r.FailedPaths = append(r.FailedPaths, path)
+	if len(r.FailedPaths) >= maxJunkWarnings {
+		return
 	}
+	r.FailedPaths = append(r.FailedPaths, path)
+	r.FailedItems = append(r.FailedItems, JunkFailure{Path: path, Reason: reason})
 }
 
 // insideVolume 判断路径是否位于某个存储空间内部，且不是空间根本身。

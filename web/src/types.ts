@@ -213,6 +213,7 @@ export interface JunkDeleteResult {
   bytes: number
   failed: number
   failedPaths?: string[]
+  failedItems?: FailureInfo[]
   executed: boolean
   rejected: number
 }

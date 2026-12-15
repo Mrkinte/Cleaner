@@ -181,6 +181,14 @@ func TestJunkVerifyLookalike(t *testing.T) {
 	if result.Removed != 0 || result.Failed != 3 {
 		t.Fatalf("删除结果异常: %+v", result)
 	}
+	if len(result.FailedItems) != 3 {
+		t.Fatalf("失败明细条数 = %d", len(result.FailedItems))
+	}
+	for _, item := range result.FailedItems {
+		if item.Path == "" || item.Reason == "" {
+			t.Fatalf("失败明细缺少路径或原因: %+v", item)
+		}
+	}
 	for _, path := range []string{sqlite, plain, fakeStore} {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatalf("同名用户文件不能被删除: %s, err = %v", path, err)

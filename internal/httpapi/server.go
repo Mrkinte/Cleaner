@@ -549,6 +549,7 @@ func (s *Server) handleJunkDelete(w http.ResponseWriter, r *http.Request) {
 		"bytes":       result.Bytes,
 		"failed":      result.Failed,
 		"failedPaths": result.FailedPaths,
+		"failedItems": result.FailedItems,
 		"executed":    result.Executed,
 		"rejected":    rejected,
 	})

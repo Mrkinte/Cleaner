@@ -9,7 +9,7 @@ import {
 } from "@vicons/ionicons5";
 import { api, subscribeScan } from "@/api/client";
 import { formatBytes } from "@/utils/format";
-import type { JunkEntry, JunkKind, JunkReport } from "@/types";
+import type { FailureInfo, JunkEntry, JunkKind, JunkReport } from "@/types";
 
 const notice = useMessage();
 const dialog = useDialog();
@@ -20,7 +20,9 @@ const percent = ref(0);
 const message = ref("");
 const error = ref("");
 const selected = reactive<Record<string, boolean>>({});
-const skipVisible = ref(false);
+const detailVisible = ref(false);
+const detailTitle = ref("");
+const detailItems = ref<FailureInfo[]>([]);
 
 let unsubscribe: (() => void) | null = null;
 
@@ -68,7 +70,7 @@ const selectedBytes = computed(() =>
 
 function applyReport(next: JunkReport) {
   report.value = next;
-  skipVisible.value = false;
+  detailVisible.value = false;
   for (const key of Object.keys(selected)) delete selected[key];
   for (const entry of next.entries ?? []) {
     selected[entry.path] = !defaultUnchecked.includes(entry.kind);
@@ -123,6 +125,24 @@ function toggleGroup(rows: JunkEntry[], value: boolean) {
   for (const row of rows) selected[row.path] = value;
 }
 
+function openDetail(title: string, items: FailureInfo[]) {
+  detailTitle.value = title;
+  detailItems.value = items;
+  detailVisible.value = true;
+}
+
+function showSkipped() {
+  openDetail(
+    `${report.value?.skippedCount ?? 0} 项已跳过`,
+    (report.value?.skipped ?? []).map((item) => ({
+      path: item.path,
+      reason: item.isDir
+        ? `目录内缺少 ${item.name} 的特征文件`
+        : `文件内容与 ${item.name} 的特征不符`,
+    })),
+  );
+}
+
 function removeSelected() {
   if (!report.value || selectedPaths.value.length === 0) return;
   const paths = selectedPaths.value;
@@ -147,11 +167,16 @@ function removeSelected() {
           );
         }
         for (const path of paths) delete selected[path];
-        notice.success(
-          `已删除 ${result.removed} 项，释放 ${formatBytes(result.bytes)}`,
-        );
+        if (result.removed > 0) {
+          notice.success(
+            `已删除 ${result.removed} 项，释放 ${formatBytes(result.bytes)}`,
+          );
+        }
         if (result.failed > 0) {
-          notice.warning(`${result.failed} 项删除失败，已保留在列表中`);
+          openDetail(
+            `${result.failed} 项删除失败`,
+            result.failedItems ?? [],
+          );
         }
       } catch (e) {
         notice.error(e instanceof Error ? e.message : String(e));
@@ -231,7 +256,7 @@ onMounted(async () => {
         type="warning"
         :bordered="false"
         style="cursor: pointer"
-        @click="skipVisible = true"
+        @click="showSkipped"
       >
         已跳过 {{ report?.skippedCount }} 个同名但特征不符的条目，点击查看路径
       </n-alert>
@@ -343,52 +368,46 @@ onMounted(async () => {
   </n-card>
 
   <n-modal
-    v-model:show="skipVisible"
+    v-model:show="detailVisible"
     preset="card"
     :bordered="false"
-    :title="`${report?.skippedCount ?? 0} 项已跳过`"
+    :title="detailTitle"
     style="width: 560px; max-width: calc(100vw - 32px)"
   >
     <n-scrollbar style="max-height: 45vh">
       <n-flex vertical :size="12" style="padding-right: 8px">
         <div
-          v-for="(item, index) in report?.skipped ?? []"
+          v-for="(item, index) in detailItems"
           :key="`${item.path}-${index}`"
-          class="skip"
+          class="detail"
         >
-          <n-text class="skip-path">{{ item.path }}</n-text>
-          <n-text depth="3" class="skip-reason">
-            {{
-              item.isDir
-                ? `目录内缺少 ${item.name} 的特征文件`
-                : `文件内容与 ${item.name} 的特征不符`
-            }}
-          </n-text>
+          <n-text class="detail-path">{{ item.path }}</n-text>
+          <n-text depth="3" class="detail-reason">{{ item.reason }}</n-text>
         </div>
       </n-flex>
     </n-scrollbar>
 
     <template #footer>
       <n-flex justify="end">
-        <n-button @click="skipVisible = false">知道了</n-button>
+        <n-button @click="detailVisible = false">知道了</n-button>
       </n-flex>
     </template>
   </n-modal>
 </template>
 
 <style scoped>
-.skip {
+.detail {
   padding-left: 10px;
   border-left: 3px solid transparent;
 }
 
-.skip-path {
+.detail-path {
   display: block;
   line-height: 1.5;
   word-break: break-all;
 }
 
-.skip-reason {
+.detail-reason {
   display: block;
   margin-top: 2px;
   font-size: 12px;
