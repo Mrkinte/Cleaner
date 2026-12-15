@@ -2,8 +2,11 @@ package fnos
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -19,6 +22,9 @@ import (
 
 // maxJunkWarnings 限制单次扫描保留的告警条数。
 const maxJunkWarnings = 100
+
+// maxJunkSkips 限制单次扫描保留的跳过明细条数。
+const maxJunkSkips = 100
 
 // Junk 扫描并清理各存储空间中的跨系统垃圾文件。
 // 只处理 /volN 这类数据空间，不触碰系统目录。
@@ -71,6 +77,105 @@ func MatchJunk(name string, isDir bool) (model.JunkKind, bool) {
 	return "", false
 }
 
+// junkHeadSize 是内容校验读取的前缀长度。
+const junkHeadSize = 4096
+
+// 各类型垃圾文件的固定文件头。
+var (
+	ole2Header        = []byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1}
+	dsStoreHeader     = []byte{0x00, 0x00, 0x00, 0x01, 'B', 'u', 'd', '1'}
+	appleDoubleHeader = []byte{0x00, 0x05, 0x16, 0x07}
+)
+
+// verifyJunk 按内容确认名称命中的条目属于该类垃圾。
+// 内容为空或类型无固定特征时放行。
+func verifyJunk(path string, kind model.JunkKind, isDir bool) bool {
+	if isDir {
+		return verifyJunkDir(path, kind)
+	}
+
+	head, err := readHead(path, junkHeadSize)
+	if err != nil {
+		return false
+	}
+	if len(head) == 0 {
+		return true
+	}
+
+	switch kind {
+	case model.JunkWindowsThumb:
+		return bytes.HasPrefix(head, ole2Header)
+	case model.JunkMacFinder:
+		return bytes.HasPrefix(head, dsStoreHeader)
+	case model.JunkMacAppleDouble:
+		return bytes.HasPrefix(head, appleDoubleHeader)
+	case model.JunkWindowsIni:
+		return iniHasSection(head, ".shellclassinfo") ||
+			iniHasSection(head, "localizedfilenames") ||
+			iniHasSection(head, "extshellfolderviews")
+	case model.JunkLinuxMeta:
+		return iniHasSection(head, "desktop entry")
+	default:
+		return true
+	}
+}
+
+// verifyJunkDir 校验目录类垃圾的特征文件。
+func verifyJunkDir(path string, kind model.JunkKind) bool {
+	if kind != model.JunkMacIndex {
+		return true
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		name := strings.ToLower(entry.Name())
+		switch name {
+		case "store.db", ".store.db", "fseventsd-uuid":
+			return true
+		}
+		if isHexName(name) {
+			return true
+		}
+	}
+	return false
+}
+
+// isHexName 识别 fseventsd 的十六进制事件文件名。
+func isHexName(name string) bool {
+	if len(name) < 8 {
+		return false
+	}
+	for _, r := range name {
+		switch {
+		case r >= '0' && r <= '9', r >= 'a' && r <= 'f':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func iniHasSection(head []byte, section string) bool {
+	return strings.Contains(strings.ToLower(string(head)), "["+section+"]")
+}
+
+func readHead(path string, size int) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+
+	buf := make([]byte, size)
+	n, err := io.ReadFull(file, buf)
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	return buf[:n], nil
+}
+
 // Scan 遍历所有存储空间，收集垃圾文件。
 // 不跟随符号链接，不进入其他挂载点。
 func (j Junk) Scan(ctx context.Context, report func(percent int, message string)) (*model.JunkReport, error) {
@@ -85,6 +190,7 @@ func (j Junk) Scan(ctx context.Context, report func(percent int, message string)
 		Volumes:   j.Layout.Volumes,
 		Entries:   []model.JunkEntry{},
 		Warnings:  []string{},
+		Skipped:   []model.JunkSkip{},
 	}
 	report(5, "准备扫描存储空间")
 
@@ -163,6 +269,10 @@ func (j Junk) scanVolume(ctx context.Context, vol string, mounts map[string]stru
 			if !matched {
 				return nil
 			}
+			if !verifyJunk(path, kind, true) {
+				appendJunkSkip(rep, path, name, true)
+				return nil
+			}
 			rep.Entries = append(rep.Entries, model.JunkEntry{
 				Path:      path,
 				Name:      name,
@@ -180,6 +290,10 @@ func (j Junk) scanVolume(ctx context.Context, vol string, mounts map[string]stru
 		}
 		kind, matched := MatchJunk(name, false)
 		if !matched {
+			return nil
+		}
+		if !verifyJunk(path, kind, false) {
+			appendJunkSkip(rep, path, name, false)
 			return nil
 		}
 		info, infoErr := entry.Info()
@@ -227,7 +341,8 @@ func (j Junk) Delete(paths []string, dryRun bool) JunkDeleteResult {
 			result.fail(clean)
 			continue
 		}
-		if _, matched := MatchJunk(filepath.Base(clean), info.IsDir()); !matched {
+		kind, matched := MatchJunk(filepath.Base(clean), info.IsDir())
+		if !matched || !verifyJunk(clean, kind, info.IsDir()) {
 			result.fail(clean)
 			continue
 		}
@@ -284,6 +399,14 @@ func (j Junk) insideVolume(path string) bool {
 		}
 	}
 	return false
+}
+
+func appendJunkSkip(rep *model.JunkReport, path, name string, isDir bool) {
+	rep.SkippedCount++
+	if len(rep.Skipped) >= maxJunkSkips {
+		return
+	}
+	rep.Skipped = append(rep.Skipped, model.JunkSkip{Path: path, Name: name, IsDir: isDir})
 }
 
 func appendJunkWarning(list []string, message string) []string {

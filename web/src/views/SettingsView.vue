@@ -169,7 +169,13 @@ onBeforeRouteLeave((to) => {
     </n-card>
 
     <n-card :bordered="false" title="系统环境">
-      <n-descriptions v-if="system" :column="1" label-placement="left" bordered>
+      <n-descriptions
+        v-if="system"
+        :column="1"
+        label-placement="left"
+        label-style="width: 160px"
+        bordered
+      >
         <n-descriptions-item label="特权执行">
           {{
             system.isRoot
@@ -180,7 +186,23 @@ onBeforeRouteLeave((to) => {
         <n-descriptions-item label="Web 服务">
           {{ system.serviceUser }}（uid {{ system.serviceUid }}）
         </n-descriptions-item>
-        <n-descriptions-item label="存储空间">
+        <n-descriptions-item>
+          <template #label>
+            <n-flex align="center" size="small">
+              存储空间
+              <n-tooltip>
+                <template #trigger>
+                  <n-icon
+                    :component="HelpCircleOutline"
+                    color="#909399"
+                    style="cursor: help"
+                    :size="24"
+                  />
+                </template>
+                从挂载信息识别出的 /volN 数据空间。未挂载的存储不会出现在此列表，也不会被扫描。
+              </n-tooltip>
+            </n-flex>
+          </template>
           <n-flex>
             <n-tag
               v-for="volume in system.volumes"
@@ -203,7 +225,23 @@ onBeforeRouteLeave((to) => {
             </n-tag>
           </n-flex>
         </n-descriptions-item>
-        <n-descriptions-item label="受管目录">
+        <n-descriptions-item>
+          <template #label>
+            <n-flex align="center" size="small">
+              受管目录
+              <n-tooltip>
+                <template #trigger>
+                  <n-icon
+                    :component="HelpCircleOutline"
+                    color="#909399"
+                    style="cursor: help"
+                    :size="24"
+                  />
+                </template>
+                清理卸载残留时允许扫描与清理的目录根。清理前会校验目标位于这些目录内，且不能是根目录本身。
+              </n-tooltip>
+            </n-flex>
+          </template>
           <n-flex vertical>
             <n-text v-for="root in system.roots" :key="root.path" depth="3">
               {{ root.path }}

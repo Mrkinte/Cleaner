@@ -189,6 +189,12 @@ export interface JunkEntry {
   modTime: string
 }
 
+export interface JunkSkip {
+  path: string
+  name: string
+  isDir: boolean
+}
+
 export interface JunkReport {
   id: string
   startedAt: string
@@ -196,6 +202,8 @@ export interface JunkReport {
   volumes: string[]
   entries: JunkEntry[]
   warnings: string[]
+  skipped: JunkSkip[]
+  skippedCount: number
   totalCount: number
   totalBytes: number
 }

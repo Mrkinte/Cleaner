@@ -121,12 +121,21 @@ type JunkEntry struct {
 
 // JunkReport 是一次垃圾文件扫描的结果。
 type JunkReport struct {
-	ID         string      `json:"id"`
-	StartedAt  time.Time   `json:"startedAt"`
-	FinishedAt time.Time   `json:"finishedAt"`
-	Volumes    []string    `json:"volumes"`
-	Entries    []JunkEntry `json:"entries"`
-	Warnings   []string    `json:"warnings"`
-	TotalCount int         `json:"totalCount"`
-	TotalBytes int64       `json:"totalBytes"`
+	ID           string      `json:"id"`
+	StartedAt    time.Time   `json:"startedAt"`
+	FinishedAt   time.Time   `json:"finishedAt"`
+	Volumes      []string    `json:"volumes"`
+	Entries      []JunkEntry `json:"entries"`
+	Warnings     []string    `json:"warnings"`
+	Skipped      []JunkSkip  `json:"skipped"`
+	SkippedCount int         `json:"skippedCount"`
+	TotalCount   int         `json:"totalCount"`
+	TotalBytes   int64       `json:"totalBytes"`
+}
+
+// JunkSkip 是名称命中但内容校验未通过的条目。
+type JunkSkip struct {
+	Path  string `json:"path"`
+	Name  string `json:"name"`
+	IsDir bool   `json:"isDir"`
 }

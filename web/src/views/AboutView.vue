@@ -84,8 +84,8 @@ onMounted(async () => {
       </n-descriptions-item>
       <n-descriptions-item label="说明">
         <n-text depth="3">
-          仅按上述精确文件名与前缀匹配，不按扩展名泛匹配。以 @ 开头的应用目录，以及
-          $RECYCLE.BIN、System Volume Information、#snapshot、#recycle、.Trashes
+          按上述精确文件名与前缀匹配，并校验文件头，同名但内容不符的文件会跳过。以 @
+          开头的应用目录，以及 $RECYCLE.BIN、System Volume Information、#snapshot、#recycle、.Trashes
           等回收站与快照目录不会被扫描。
         </n-text>
       </n-descriptions-item>

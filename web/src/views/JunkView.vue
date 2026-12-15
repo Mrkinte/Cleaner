@@ -20,6 +20,7 @@ const percent = ref(0);
 const message = ref("");
 const error = ref("");
 const selected = reactive<Record<string, boolean>>({});
+const skipVisible = ref(false);
 
 let unsubscribe: (() => void) | null = null;
 
@@ -31,6 +32,14 @@ const kindGroups: Array<{ kind: JunkKind; title: string }> = [
   { kind: "macos-index", title: "macOS 索引目录" },
   { kind: "macos-meta", title: "macOS 元数据" },
   { kind: "linux-meta", title: "Linux 文件夹配置" },
+];
+
+// 配置与元数据类条目删除后会影响显示效果或扩展属性，默认不选中。
+const defaultUnchecked: JunkKind[] = [
+  "windows-ini",
+  "macos-appledouble",
+  "macos-meta",
+  "linux-meta",
 ];
 
 const entries = computed(() => report.value?.entries ?? []);
@@ -59,8 +68,11 @@ const selectedBytes = computed(() =>
 
 function applyReport(next: JunkReport) {
   report.value = next;
+  skipVisible.value = false;
   for (const key of Object.keys(selected)) delete selected[key];
-  for (const entry of next.entries ?? []) selected[entry.path] = true;
+  for (const entry of next.entries ?? []) {
+    selected[entry.path] = !defaultUnchecked.includes(entry.kind);
+  }
 }
 
 function stop() {
@@ -215,6 +227,15 @@ onMounted(async () => {
         </n-text>
       </n-flex>
       <n-alert
+        v-if="!running && (report?.skippedCount ?? 0) > 0"
+        type="warning"
+        :bordered="false"
+        style="cursor: pointer"
+        @click="skipVisible = true"
+      >
+        已跳过 {{ report?.skippedCount }} 个同名但特征不符的条目，点击查看路径
+      </n-alert>
+      <n-alert
         v-if="!running && (report?.warnings.length ?? 0) > 0"
         type="warning"
         :bordered="false"
@@ -244,6 +265,14 @@ onMounted(async () => {
                 "
               />
               <n-text strong>{{ group.title }}</n-text>
+              <n-tag
+                v-if="defaultUnchecked.includes(group.kind)"
+                size="small"
+                type="info"
+                :bordered="false"
+              >
+                默认未选中
+              </n-tag>
               <n-text depth="3"
                 >{{ group.rows.length }} 项 ·
                 {{ formatBytes(group.bytes) }}</n-text
@@ -312,4 +341,58 @@ onMounted(async () => {
       </n-empty>
     </n-flex>
   </n-card>
+
+  <n-modal
+    v-model:show="skipVisible"
+    preset="card"
+    :bordered="false"
+    :title="`${report?.skippedCount ?? 0} 项已跳过`"
+    style="width: 560px; max-width: calc(100vw - 32px)"
+  >
+    <n-scrollbar style="max-height: 45vh">
+      <n-flex vertical :size="12" style="padding-right: 8px">
+        <div
+          v-for="(item, index) in report?.skipped ?? []"
+          :key="`${item.path}-${index}`"
+          class="skip"
+        >
+          <n-text class="skip-path">{{ item.path }}</n-text>
+          <n-text depth="3" class="skip-reason">
+            {{
+              item.isDir
+                ? `目录内缺少 ${item.name} 的特征文件`
+                : `文件内容与 ${item.name} 的特征不符`
+            }}
+          </n-text>
+        </div>
+      </n-flex>
+    </n-scrollbar>
+
+    <template #footer>
+      <n-flex justify="end">
+        <n-button @click="skipVisible = false">知道了</n-button>
+      </n-flex>
+    </template>
+  </n-modal>
 </template>
+
+<style scoped>
+.skip {
+  padding-left: 10px;
+  border-left: 3px solid transparent;
+}
+
+.skip-path {
+  display: block;
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+.skip-reason {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-all;
+}
+</style>

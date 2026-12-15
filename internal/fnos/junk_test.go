@@ -48,16 +48,16 @@ func TestJunkScanAndDelete(t *testing.T) {
 	photos := filepath.Join(vol, "photos")
 	mustMkdir(t, photos)
 
-	thumb := writeFile(t, photos, "Thumbs.db")
-	dsStore := writeFile(t, photos, ".DS_Store")
-	appleDouble := writeFile(t, photos, "._photo.jpg")
-	desktopIni := writeFile(t, photos, "desktop.ini")
+	thumb := writeJunk(t, photos, "Thumbs.db", ole2Header)
+	dsStore := writeJunk(t, photos, ".DS_Store", dsStoreHeader)
+	appleDouble := writeJunk(t, photos, "._photo.jpg", appleDoubleHeader)
+	desktopIni := writeJunk(t, photos, "desktop.ini", []byte("[.ShellClassInfo]\r\n"))
 	regular := writeFile(t, photos, "notes.db")
 
 	// 系统与内部目录必须跳过
-	writeFile(t, filepath.Join(vol, "@appdata", "app1"), "Thumbs.db")
-	writeFile(t, filepath.Join(vol, ".@#local", "trash"), "Thumbs.db")
-	writeFile(t, filepath.Join(vol, ".Trashes", "501"), "Thumbs.db")
+	writeJunk(t, filepath.Join(vol, "@appdata", "app1"), "Thumbs.db", ole2Header)
+	writeJunk(t, filepath.Join(vol, ".@#local", "trash"), "Thumbs.db", ole2Header)
+	writeJunk(t, filepath.Join(vol, ".Trashes", "501"), "Thumbs.db", ole2Header)
 
 	// macOS 索引目录整体作为一个条目，内部文件不单独上报
 	spotlight := filepath.Join(photos, ".Spotlight-V100")
@@ -130,9 +130,9 @@ func TestScanSkipsNestedMount(t *testing.T) {
 	vol := filepath.Join(root, "vol1")
 
 	// 模拟 btrfs 子卷：/vol1/1000 不是挂载点，必须继续遍历
-	shared := writeFile(t, filepath.Join(vol, "1000", "Share"), "Thumbs.db")
+	shared := writeJunk(t, filepath.Join(vol, "1000", "Share"), "Thumbs.db", ole2Header)
 	// 模拟挂载在卷内的其他文件系统，必须跳过
-	nested := writeFile(t, filepath.Join(vol, "remote"), "Thumbs.db")
+	nested := writeJunk(t, filepath.Join(vol, "remote"), "Thumbs.db", ole2Header)
 
 	junk := Junk{Layout: Layout{Volumes: []string{vol}}}
 	rep := &model.JunkReport{}
@@ -151,6 +151,43 @@ func TestScanSkipsNestedMount(t *testing.T) {
 	}
 }
 
+// 名称命中但内容不符的条目不能被列为垃圾，也不能被删除。
+func TestJunkVerifyLookalike(t *testing.T) {
+	root := t.TempDir()
+	vol := filepath.Join(root, "vol1")
+
+	kdDir := filepath.Join(vol, "kde")
+	valid := writeJunk(t, kdDir, ".directory", []byte("[Desktop Entry]\nIcon=folder\n"))
+	sqlite := writeJunk(t, filepath.Join(vol, "project"), "thumbs.db", []byte("SQLite format 3\x00"))
+	plain := writeJunk(t, filepath.Join(vol, "notes"), "._note.txt", []byte("plain text\n"))
+	fakeStore := writeJunk(t, filepath.Join(vol, "mac"), ".DS_Store", []byte("not a ds_store\n"))
+
+	junk := Junk{Layout: Layout{Volumes: []string{vol}}}
+	rep, err := junk.Scan(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("Scan 失败: %v", err)
+	}
+	if len(rep.Entries) != 1 || rep.Entries[0].Path != valid {
+		t.Fatalf("条目异常: %+v", rep.Entries)
+	}
+	if rep.SkippedCount != 3 || len(rep.Skipped) != 3 {
+		t.Fatalf("跳过明细异常: count=%d, skipped=%+v", rep.SkippedCount, rep.Skipped)
+	}
+	if len(rep.Warnings) != 0 {
+		t.Fatalf("内容不符不应记为读取告警: %v", rep.Warnings)
+	}
+
+	result := junk.Delete([]string{sqlite, plain, fakeStore}, false)
+	if result.Removed != 0 || result.Failed != 3 {
+		t.Fatalf("删除结果异常: %+v", result)
+	}
+	for _, path := range []string{sqlite, plain, fakeStore} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("同名用户文件不能被删除: %s, err = %v", path, err)
+		}
+	}
+}
+
 func mustMkdir(t *testing.T, path string) {
 	t.Helper()
 	if err := os.MkdirAll(path, 0o755); err != nil {
@@ -158,11 +195,21 @@ func mustMkdir(t *testing.T, path string) {
 	}
 }
 
+func writeJunk(t *testing.T, dir, name string, data []byte) string {
+	t.Helper()
+	return writeBytes(t, dir, name, data)
+}
+
 func writeFile(t *testing.T, dir, name string) string {
+	t.Helper()
+	return writeBytes(t, dir, name, []byte("junk"))
+}
+
+func writeBytes(t *testing.T, dir, name string, data []byte) string {
 	t.Helper()
 	mustMkdir(t, dir)
 	path := filepath.Join(dir, name)
-	if err := os.WriteFile(path, []byte("junk"), 0o644); err != nil {
+	if err := os.WriteFile(path, data, 0o644); err != nil {
 		t.Fatalf("写入文件失败: %v", err)
 	}
 	return path
