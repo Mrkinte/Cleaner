@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/marjin/cleaner/internal/quarantine"
+	"github.com/mrkinte/cleaner/internal/quarantine"
 )
 
 // 方法名。每个连接处理一条请求，响应为若干帧。

@@ -1,6 +1,6 @@
 package scan
 
-import "github.com/marjin/cleaner/internal/model"
+import "github.com/mrkinte/cleaner/internal/model"
 
 // Evidence 是判定一个应用目录归属所需的全部证据。
 type Evidence struct {

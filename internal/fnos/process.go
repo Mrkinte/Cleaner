@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/marjin/cleaner/internal/platform"
+	"github.com/mrkinte/cleaner/internal/platform"
 )
 
 var pidPattern = regexp.MustCompile(`pid=(\d+)`)

@@ -7,13 +7,13 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/marjin/cleaner/internal/config"
-	"github.com/marjin/cleaner/internal/fnos"
-	"github.com/marjin/cleaner/internal/model"
-	"github.com/marjin/cleaner/internal/platform"
-	"github.com/marjin/cleaner/internal/privsep"
-	"github.com/marjin/cleaner/internal/quarantine"
-	"github.com/marjin/cleaner/internal/scan"
+	"github.com/mrkinte/cleaner/internal/config"
+	"github.com/mrkinte/cleaner/internal/fnos"
+	"github.com/mrkinte/cleaner/internal/model"
+	"github.com/mrkinte/cleaner/internal/platform"
+	"github.com/mrkinte/cleaner/internal/privsep"
+	"github.com/mrkinte/cleaner/internal/quarantine"
+	"github.com/mrkinte/cleaner/internal/scan"
 )
 
 // Service 在本进程内执行特权操作，要求足够的文件系统权限。

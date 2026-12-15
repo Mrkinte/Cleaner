@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/marjin/cleaner/internal/model"
+	"github.com/mrkinte/cleaner/internal/model"
 )
 
 // Store 是扫描结果的持久化仓库。

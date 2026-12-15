@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/marjin/cleaner/internal/model"
-	"github.com/marjin/cleaner/internal/platform"
+	"github.com/mrkinte/cleaner/internal/model"
+	"github.com/mrkinte/cleaner/internal/platform"
 )
 
 // TrashBucket 是回收站的一个分区，对应"某用户在某共享目录下"的回收站。

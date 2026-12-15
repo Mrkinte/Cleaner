@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/marjin/cleaner/internal/model"
+	"github.com/mrkinte/cleaner/internal/model"
 )
 
 // 保存报告后只保留最新的 KeepReports 份。

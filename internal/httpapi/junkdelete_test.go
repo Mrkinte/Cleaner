@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/marjin/cleaner/internal/fnos"
-	"github.com/marjin/cleaner/internal/model"
-	"github.com/marjin/cleaner/internal/privsep"
-	"github.com/marjin/cleaner/internal/quarantine"
+	"github.com/mrkinte/cleaner/internal/fnos"
+	"github.com/mrkinte/cleaner/internal/model"
+	"github.com/mrkinte/cleaner/internal/privsep"
+	"github.com/mrkinte/cleaner/internal/quarantine"
 )
 
 type junkStubEngine struct {

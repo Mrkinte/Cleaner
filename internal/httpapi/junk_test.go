@@ -3,7 +3,7 @@ package httpapi
 import (
 	"testing"
 
-	"github.com/marjin/cleaner/internal/model"
+	"github.com/mrkinte/cleaner/internal/model"
 )
 
 func TestWithoutJunkPaths(t *testing.T) {

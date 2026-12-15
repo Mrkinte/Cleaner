@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/marjin/cleaner/internal/fnos"
-	"github.com/marjin/cleaner/internal/model"
-	"github.com/marjin/cleaner/internal/platform"
+	"github.com/mrkinte/cleaner/internal/fnos"
+	"github.com/mrkinte/cleaner/internal/model"
+	"github.com/mrkinte/cleaner/internal/platform"
 )
 
 // Progress 是一次进度上报。

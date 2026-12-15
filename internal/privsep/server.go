@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"syscall"
 
-	"github.com/marjin/cleaner/internal/quarantine"
+	"github.com/mrkinte/cleaner/internal/quarantine"
 )
 
 // Listen 创建特权 Socket，仅允许所有者和指定用户组访问。

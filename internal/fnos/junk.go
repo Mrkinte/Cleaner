@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/marjin/cleaner/internal/model"
-	"github.com/marjin/cleaner/internal/platform"
+	"github.com/mrkinte/cleaner/internal/model"
+	"github.com/mrkinte/cleaner/internal/platform"
 )
 
 // maxJunkWarnings 限制单次扫描保留的告警条数。

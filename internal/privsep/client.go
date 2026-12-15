@@ -7,9 +7,9 @@ import (
 	"net"
 	"time"
 
-	"github.com/marjin/cleaner/internal/fnos"
-	"github.com/marjin/cleaner/internal/model"
-	"github.com/marjin/cleaner/internal/quarantine"
+	"github.com/mrkinte/cleaner/internal/fnos"
+	"github.com/mrkinte/cleaner/internal/model"
+	"github.com/mrkinte/cleaner/internal/quarantine"
 )
 
 // Client 通过 Unix Socket 调用特权执行器。

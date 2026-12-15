@@ -1,3 +1,3 @@
-module github.com/marjin/cleaner
+module github.com/mrkinte/cleaner
 
 go 1.27

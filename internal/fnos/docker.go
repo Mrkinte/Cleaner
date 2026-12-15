@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/marjin/cleaner/internal/platform"
+	"github.com/mrkinte/cleaner/internal/platform"
 )
 
 // Docker 通过 CLI 采集容器、镜像与数据卷。

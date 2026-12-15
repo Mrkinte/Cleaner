@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	"github.com/marjin/cleaner/internal/model"
-	"github.com/marjin/cleaner/internal/platform"
+	"github.com/mrkinte/cleaner/internal/model"
+	"github.com/mrkinte/cleaner/internal/platform"
 )
 
 // InstalledSource 提供应用中心当前已安装应用的权威清单。

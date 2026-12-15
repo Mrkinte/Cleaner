@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/marjin/cleaner/internal/quarantine"
+	"github.com/mrkinte/cleaner/internal/quarantine"
 )
 
 // stubEngine 仅实现测试用到的方法，其余方法由 nil 接口占位。

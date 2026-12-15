@@ -3,8 +3,8 @@ package scan
 import (
 	"strings"
 
-	"github.com/marjin/cleaner/internal/fnos"
-	"github.com/marjin/cleaner/internal/model"
+	"github.com/mrkinte/cleaner/internal/fnos"
+	"github.com/mrkinte/cleaner/internal/model"
 )
 
 // buildDockerResources 把 Docker 快照转换为带风险等级的候选资源。

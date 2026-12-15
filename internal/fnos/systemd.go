@@ -5,7 +5,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/marjin/cleaner/internal/platform"
+	"github.com/mrkinte/cleaner/internal/platform"
 )
 
 // Systemd 用于探测某个应用名是否对应一个仍存在的服务单元。

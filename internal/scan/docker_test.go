@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/marjin/cleaner/internal/fnos"
+	"github.com/mrkinte/cleaner/internal/fnos"
 )
 
 // 运行中的容器、被容器引用的镜像、数据卷都不能进入可清理集合。

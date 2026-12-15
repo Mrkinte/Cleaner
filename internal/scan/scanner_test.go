@@ -3,7 +3,7 @@ package scan
 import (
 	"testing"
 
-	"github.com/marjin/cleaner/internal/config"
+	"github.com/mrkinte/cleaner/internal/config"
 )
 
 // 白名单必须在每次扫描时重新取值，不能固化在 Scanner 里。

@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/marjin/cleaner/internal/fnos"
-	"github.com/marjin/cleaner/internal/model"
+	"github.com/mrkinte/cleaner/internal/fnos"
+	"github.com/mrkinte/cleaner/internal/model"
 )
 
 func TestClassifyPriority(t *testing.T) {
