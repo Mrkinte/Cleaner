@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	DefaultListen  = "0.0.0.0:9090"
+	DefaultListen  = "127.0.0.1:9090"
 	DefaultDataDir = "/var/lib/cleaner"
 )
 

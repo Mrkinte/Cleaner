@@ -25,7 +25,7 @@
 ## 命令行
 
 ```bash
-sudo ./cleaner serve            # 默认监听 0.0.0.0:9090，特权操作在进程内执行
+sudo ./cleaner serve            # 默认监听 127.0.0.1:9090，特权操作在进程内执行
 sudo ./cleaner scan --json      # 扫描并输出完整报告
 sudo ./cleaner clean --yes      # 扫描后把候选残留移入隔离区
 ```
@@ -39,7 +39,7 @@ sudo ./cleaner clean --yes      # 扫描后把候选残留移入隔离区
 | `quarantine purge <批次ID>` | 释放整批，不可恢复 |
 | `trash purge [--days N] [--yes]` | 清理回收站，默认只预览 |
 | `docker prune [--yes]` | 清理已停止容器与无引用镜像，默认只预览 |
-| `serve [--listen ADDR] [--helper PATH]` | 启动 Web 服务，`--helper` 指向特权执行器 |
+| `serve [--listen ADDR] [--helper PATH]` | 调试用，正常由飞牛网关经 Unix Socket 转发，`--helper` 指向特权执行器 |
 | `serve --socket PATH --base-path PREFIX --gateway` | 以 Unix Socket 接入网关 |
 | `helper --socket PATH [--user NAME]` | 启动特权执行器，需 root 运行 |
 | `version` | 输出版本号 |
@@ -52,7 +52,7 @@ sudo ./cleaner clean --yes      # 扫描后把候选残留移入隔离区
 
 ```json
 {
-  "listen": "0.0.0.0:9090",
+  "listen": "127.0.0.1:9090",
   "dataDir": "/var/lib/cleaner",
   "trashRetentionDays": 30,
   "trashAutoPurge": false,

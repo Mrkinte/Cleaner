@@ -144,7 +144,7 @@ func runScan(args []string) error {
 func runServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	cfgPath := fs.String("config", "", "配置文件路径")
-	listen := fs.String("listen", "", "监听地址，例如 0.0.0.0:9090")
+	listen := fs.String("listen", "", "监听地址，仅调试用，例如 127.0.0.1:9090")
 	socket := fs.String("socket", "", "监听 Unix Socket 路径，供飞牛统一网关转发")
 	basePath := fs.String("base-path", "", "URL 前缀，例如 /app/cleaner")
 	gateway := fs.Bool("gateway", false, "启用飞牛网关鉴权，仅允许管理员访问")
