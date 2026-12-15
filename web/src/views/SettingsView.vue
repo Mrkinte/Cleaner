@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 import { onBeforeRouteLeave, useRouter } from "vue-router";
 import { useDialog, useMessage } from "naive-ui";
+import { HelpCircleOutline } from "@vicons/ionicons5";
 import { api } from "@/api/client";
 import { setPrimaryColor, useTheme } from "@/composables/useTheme";
 import type { RuntimeConfig, SystemInfo } from "@/types";
@@ -130,7 +131,23 @@ onBeforeRouteLeave((to) => {
               </n-button>
             </n-flex>
           </n-form-item>
-          <n-form-item label="白名单">
+          <n-form-item>
+            <template #label>
+              <n-flex align="center" justify="end" size="small">
+                白名单
+                <n-tooltip>
+                  <template #trigger>
+                    <n-icon
+                      :component="HelpCircleOutline"
+                      color="#909399"
+                      style="cursor: help"
+                      :size="24"
+                    />
+                  </template>
+                  白名单按应用名精确匹配。命中的应用不会被判定为卸载残留，也不会出现在清理候选中。
+                </n-tooltip>
+              </n-flex>
+            </template>
             <n-dynamic-tags v-model:value="config.whitelist" />
           </n-form-item>
           <n-form-item label=" ">

@@ -113,7 +113,7 @@ function navigate(key: string) {
           </n-layout-header>
           <n-layout
             :native-scrollbar="false"
-            content-style="padding: 16px 16px 48px; min-height: 100%; display: flex; flex-direction: column"
+            content-style="padding: 16px 8px; min-height: 100%; display: flex; flex-direction: column"
           >
             <router-view />
           </n-layout>

@@ -202,6 +202,7 @@ onMounted(async () => {
           v-if="!running && report"
           :component="CheckmarkCircleOutline"
           color="#18a058"
+          :size="20"
         />
         <n-text depth="3">
           {{

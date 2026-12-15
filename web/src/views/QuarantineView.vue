@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { useMessage } from "naive-ui";
-import { ArchiveOutline, RefreshOutline } from "@vicons/ionicons5";
+import {
+  ArchiveOutline,
+  InformationCircleOutline,
+  RefreshOutline,
+} from "@vicons/ionicons5";
 import { api } from "@/api/client";
 import FailureDialog from "@/components/FailureDialog.vue";
 import { formatBytes, formatTime } from "@/utils/format";
@@ -130,8 +134,7 @@ onMounted(load);
 
 <template>
   <n-card :bordered="false" title="隔离区" style="flex: 1">
-    <n-flex align="center" justify="space-between" style="margin-bottom: 12px">
-      <n-text depth="3">删除的条目先移入此处，超期后自动释放。</n-text>
+    <template #header-extra>
       <n-flex>
         <n-button :loading="loading" @click="load">
           <template #icon>
@@ -149,6 +152,12 @@ onMounted(load);
           {{ finishedCount }} 条已结束的记录，不影响仍在隔离中的条目。继续？
         </n-popconfirm>
       </n-flex>
+    </template>
+    <n-flex align="center" style="margin-bottom: 12px">
+      <n-icon :component="InformationCircleOutline" color="orange" :size="20" />
+      <n-text style="color:orange;">
+        为避免应用数据被误删，清理卸载残留时会先移入此处，超期后自动释放。但Docker、垃圾文件、回收站的数据会被直接删除，请谨慎对待。
+      </n-text>
     </n-flex>
 
     <n-list v-if="batches.length" hoverable>
