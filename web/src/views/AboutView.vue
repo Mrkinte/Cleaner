@@ -46,7 +46,7 @@ onMounted(async () => {
 
 <template>
   <n-card :bordered="false" title="关于">
-    <n-descriptions :column="1" label-placement="left" bordered>
+    <n-descriptions :column="1" label-placement="left" bordered label-style="width: 160px">
       <n-descriptions-item label="版本">
         <n-flex align="center" justify="space-between">
           <n-tag>{{ version }}</n-tag>
@@ -63,7 +63,7 @@ onMounted(async () => {
   </n-card>
 
   <n-card :bordered="false" title="支持的垃圾文件" style="margin-top: 16px">
-    <n-descriptions :column="1" label-placement="left" bordered>
+    <n-descriptions :column="1" label-placement="left" bordered label-style="width: 160px">
       <n-descriptions-item
         v-for="group in junkGroups"
         :key="group.os"
