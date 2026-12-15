@@ -7,6 +7,32 @@ import (
 	"time"
 )
 
+// 同秒生成的批次 ID 必须唯一。
+func TestBatchID(t *testing.T) {
+	store := Store{Dir: t.TempDir()}
+	manager := &Manager{Store: store}
+	now := time.Date(2026, 12, 15, 19, 34, 1, 0, time.Local)
+
+	first := manager.nextBatchID(now)
+	if first != "2026-12-15-193401" {
+		t.Fatalf("批次 ID = %q", first)
+	}
+	if err := store.Save(&Batch{ID: first}); err != nil {
+		t.Fatalf("保存批次失败: %v", err)
+	}
+
+	second := manager.nextBatchID(now)
+	if second != "2026-12-15-193401-2" {
+		t.Fatalf("同秒第二个批次 ID = %q", second)
+	}
+
+	// 重启后仍需避开已存在的记录。
+	restarted := &Manager{Store: store}
+	if got := restarted.nextBatchID(now); got != "2026-12-15-193401-2" {
+		t.Fatalf("重启后批次 ID = %q", got)
+	}
+}
+
 // 新建批次必须按当前配置计算过期时间，而不是启动时的快照。
 func TestRetentionHotReload(t *testing.T) {
 	days := 7

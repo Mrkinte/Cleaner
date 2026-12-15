@@ -125,6 +125,15 @@ func (s Store) Load(id string) (*Batch, error) {
 	return &batch, nil
 }
 
+// Exists 判断批次记录是否已存在。
+func (s Store) Exists(id string) bool {
+	if s.Dir == "" || !validBatchID(id) {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(s.Dir, id+".json"))
+	return err == nil
+}
+
 // Delete 删除批次记录。
 func (s Store) Delete(id string) error {
 	if !validBatchID(id) {

@@ -3,6 +3,7 @@ package quarantine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"sync"
 	"time"
@@ -34,6 +35,10 @@ type Manager struct {
 	Retention func() time.Duration
 
 	mu sync.Mutex
+
+	idMu   sync.Mutex
+	lastID string
+	idSeq  int
 }
 
 // New 构造使用本地执行器的管理器。
@@ -65,11 +70,33 @@ func (m *Manager) retention() time.Duration {
 	return defaultRetention
 }
 
+// nextBatchID 以创建时间生成批次 ID，同秒重复时追加序号。
+func (m *Manager) nextBatchID(now time.Time) string {
+	m.idMu.Lock()
+	defer m.idMu.Unlock()
+
+	base := now.Format("2006-01-02-150405")
+	if base != m.lastID {
+		m.lastID = base
+		m.idSeq = 1
+	}
+	for {
+		id := base
+		if m.idSeq > 1 {
+			id = fmt.Sprintf("%s-%d", base, m.idSeq)
+		}
+		m.idSeq++
+		if !m.Store.Exists(id) {
+			return id
+		}
+	}
+}
+
 // Plan 校验目标并生成待执行的批次。此阶段不触碰任何文件。
 func (m *Manager) Plan(ctx context.Context, targets []Target) (*Batch, []Problem, error) {
 	now := time.Now()
 	batch := &Batch{
-		ID:        "q-" + now.Format("20060102-150405"),
+		ID:        m.nextBatchID(now),
 		Status:    BatchActive,
 		CreatedAt: now,
 		UpdatedAt: now,
