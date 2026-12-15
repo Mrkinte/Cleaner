@@ -95,7 +95,7 @@ onBeforeRouteLeave((to) => {
         :show-feedback="false"
       >
         <n-flex vertical>
-          <n-form-item label="回收站保留天数">
+          <n-form-item label="回收站保留天数" class="form-item">
             <n-input-number
               v-model:value="config.trashRetentionDays"
               :min="1"
@@ -103,10 +103,10 @@ onBeforeRouteLeave((to) => {
               :show-button="false"
             />
           </n-form-item>
-          <n-form-item label="自动清空回收站">
+          <n-form-item label="自动清空回收站" class="form-item">
             <n-switch v-model:value="config.trashAutoPurge" />
           </n-form-item>
-          <n-form-item label="隔离区保留天数">
+          <n-form-item label="隔离区保留天数" class="form-item">
             <n-input-number
               v-model:value="config.quarantineDays"
               :min="1"
@@ -114,7 +114,7 @@ onBeforeRouteLeave((to) => {
               :show-button="false"
             />
           </n-form-item>
-          <n-form-item label="主题色">
+          <n-form-item label="主题色" class="form-item">
             <n-flex align="center">
               <n-color-picker
                 v-model:value="themeColor"
@@ -131,7 +131,7 @@ onBeforeRouteLeave((to) => {
               </n-button>
             </n-flex>
           </n-form-item>
-          <n-form-item>
+          <n-form-item class="form-item">
             <template #label>
               <n-flex align="center" justify="end" size="small">
                 白名单
@@ -252,3 +252,9 @@ onBeforeRouteLeave((to) => {
     </n-card>
   </n-flex>
 </template>
+
+<style scoped>
+.form-item {
+  margin-bottom: 8px;
+}
+</style>
