@@ -23,6 +23,19 @@ log_msg() {
     echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "${LOG_FILE}"
 }
 
+# 日志超过 5MiB 时归档为 info.log.1。
+rotate_log() {
+    local size
+    [ -f "${LOG_FILE}" ] || return 0
+    size="$(stat -c %s "${LOG_FILE}" 2>/dev/null || echo 0)"
+    [ "${size}" -gt 5242880 ] || return 0
+    if mv -f "${LOG_FILE}" "${LOG_FILE}.1" 2>/dev/null; then
+        log_msg "日志超过 5MiB，已归档到 info.log.1"
+    else
+        : > "${LOG_FILE}"
+    fi
+}
+
 # 失败信息同时写入 TRIM_TEMP_LOGFILE，供应用中心展示给用户。
 fail() {
     log_msg "$1"
@@ -164,6 +177,7 @@ stop_all() {
 
 case $1 in
 start)
+    rotate_log
     prepare_links
     start_helper || fail "特权执行器启动失败，请查看日志后重试"
     start_app || fail "Cleaner 启动失败，请查看日志后重试"

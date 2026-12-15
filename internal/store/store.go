@@ -25,13 +25,40 @@ func New(dir string) (Store, error) {
 	return Store{Dir: dir}, nil
 }
 
-// Save 写入一份报告。
+// KeepReports 是磁盘上保留的扫描报告份数。
+const KeepReports = 20
+
+// Save 写入一份报告，并清理超出保留份数的旧报告。清理失败不影响保存。
 func (s Store) Save(r *model.Report) error {
 	b, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(s.Dir, r.ID+".json"), b, 0o640)
+	if err := os.WriteFile(filepath.Join(s.Dir, r.ID+".json"), b, 0o640); err != nil {
+		return err
+	}
+	_ = s.Prune(KeepReports)
+	return nil
+}
+
+// Prune 按修改时间保留最新的 keep 份报告，其余删除。keep 非正数时使用默认值。
+func (s Store) Prune(keep int) error {
+	if keep <= 0 {
+		keep = KeepReports
+	}
+	metas, err := s.List()
+	if err != nil {
+		return err
+	}
+	if len(metas) <= keep {
+		return nil
+	}
+	for _, meta := range metas[keep:] {
+		if err := os.Remove(filepath.Join(s.Dir, meta.ID+".json")); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
 }
 
 // Load 按 ID 读取报告。
