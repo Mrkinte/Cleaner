@@ -111,6 +111,10 @@ func (*junkStubEngine) TargetedMoveToTrash(context.Context, []string) (fnos.Tras
 	return fnos.TrashMoveResult{}, nil
 }
 
+func (*junkStubEngine) TrashChildren(context.Context, string) ([]model.TrashEntry, error) {
+	return []model.TrashEntry{}, nil
+}
+
 func (*junkStubEngine) TrashPurgePaths(context.Context, []string, bool) (fnos.PurgeResult, error) {
 	return fnos.PurgeResult{}, nil
 }

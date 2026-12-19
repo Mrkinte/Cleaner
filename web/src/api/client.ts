@@ -22,6 +22,7 @@ import type {
   TargetedQuery,
   TargetedReport,
   TaskSnapshot,
+  TrashEntry,
   UpdateInfo,
 } from "@/types"
 import { appBase } from "@/utils/base"
@@ -83,6 +84,8 @@ export const api = {
     request<{ deleted: number; skipped: number; failed: number }>("/batches", {
       method: "DELETE",
     }),
+  trashEntries: (path: string) =>
+    request<TrashEntry[]>(`/trash/entries?path=${encodeURIComponent(path)}`),
   trashDelete: (paths: string[], dryRun: boolean) =>
     request<PurgeResult>("/trash/purge", {
       method: "POST",

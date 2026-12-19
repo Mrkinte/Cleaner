@@ -266,6 +266,10 @@ func (s *Service) TargetedMoveToTrash(ctx context.Context, paths []string) (fnos
 	return s.trash.MoveToTrashMany(ctx, paths), nil
 }
 
+func (s *Service) TrashChildren(_ context.Context, path string) ([]model.TrashEntry, error) {
+	return s.trash.Children(path)
+}
+
 func (s *Service) TrashPurgePaths(ctx context.Context, paths []string, dryRun bool) (fnos.PurgeResult, error) {
 	return s.trash.PurgePaths(ctx, paths, dryRun)
 }

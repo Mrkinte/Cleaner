@@ -45,6 +45,7 @@ type TrashEntry struct {
 	UserID    string    `json:"userId"`
 	Share     string    `json:"share"`
 	Name      string    `json:"name"`
+	IsDir     bool      `json:"isDir"`
 	SizeBytes int64     `json:"sizeBytes"`
 	ModTime   time.Time `json:"modTime"`
 }

@@ -263,6 +263,14 @@ func (s *Server) dispatch(ctx context.Context, req Request, w *frameWriter) {
 		result, err := s.Engine.TargetedMoveToTrash(ctx, params.Paths)
 		w.result(result, err)
 
+	case MethodTrashChildren:
+		var params trashChildrenParams
+		if !decodeParams(req.Params, &params, w) {
+			return
+		}
+		entries, err := s.Engine.TrashChildren(ctx, params.Path)
+		w.result(entries, err)
+
 	case MethodTrashPaths:
 		var params trashPathsParams
 		if !decodeParams(req.Params, &params, w) {

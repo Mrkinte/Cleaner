@@ -74,6 +74,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/scans/{id}", s.handleScanGet)
 	mux.HandleFunc("GET /api/scans/{id}/events", s.handleScanEvents)
 	mux.HandleFunc("POST /api/cleanup", s.handleCleanup)
+	mux.HandleFunc("GET /api/trash/entries", s.handleTrashEntries)
 	mux.HandleFunc("POST /api/trash/purge", s.handleTrashPurge)
 	mux.HandleFunc("POST /api/docker/prune", s.handleDockerPrune)
 	mux.HandleFunc("POST /api/junk/scan", s.handleJunkScan)
@@ -263,6 +264,24 @@ func (s *Server) handleConfigUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Config.Set(incoming)
 	writeJSON(w, http.StatusOK, incoming)
+}
+
+// handleTrashEntries 按需返回回收站目录下的直接子项。
+func (s *Server) handleTrashEntries(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimSpace(r.URL.Query().Get("path"))
+	if path == "" {
+		writeError(w, http.StatusBadRequest, "未指定目录路径")
+		return
+	}
+	entries, err := s.Engine.TrashChildren(r.Context(), path)
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	if entries == nil {
+		entries = []model.TrashEntry{}
+	}
+	writeJSON(w, http.StatusOK, entries)
 }
 
 type trashPurgeRequest struct {

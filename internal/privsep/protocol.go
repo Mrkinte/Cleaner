@@ -29,6 +29,7 @@ const (
 	MethodDiskMoveToTrash  = "disk.move_to_trash"
 	MethodTargetedScan     = "targeted.scan"
 	MethodTargetedTrash    = "targeted.move_to_trash"
+	MethodTrashChildren    = "trash.children"
 	MethodTrashPaths       = "trash.purge_paths"
 	MethodTrashExpired     = "trash.purge_expired"
 	MethodDockerInspect    = "docker.inspect"
@@ -99,6 +100,10 @@ type diskMoveToTrashParams struct {
 
 type targetedTrashParams struct {
 	Paths []string `json:"paths"`
+}
+
+type trashChildrenParams struct {
+	Path string `json:"path"`
 }
 
 type trashPathsParams struct {

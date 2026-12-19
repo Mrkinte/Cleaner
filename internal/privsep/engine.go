@@ -39,6 +39,7 @@ type Engine interface {
 	DiskMoveToTrash(ctx context.Context, path string) (fnos.MoveToTrashResult, error)
 	TargetedScan(ctx context.Context, query model.TargetedQuery, onProgress func(Progress)) (*model.TargetedReport, error)
 	TargetedMoveToTrash(ctx context.Context, paths []string) (fnos.TrashMoveResult, error)
+	TrashChildren(ctx context.Context, path string) ([]model.TrashEntry, error)
 	TrashPurgePaths(ctx context.Context, paths []string, dryRun bool) (fnos.PurgeResult, error)
 	TrashPurgeExpired(ctx context.Context, days int, dryRun bool, now time.Time) (fnos.PurgeResult, error)
 	DockerInspect(ctx context.Context) (fnos.Snapshot, error)

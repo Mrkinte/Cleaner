@@ -38,6 +38,7 @@ export interface TrashEntry {
   userId: string
   share: string
   name: string
+  isDir: boolean
   sizeBytes: number
   modTime: string
 }

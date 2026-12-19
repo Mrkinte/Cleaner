@@ -14,6 +14,11 @@ import { useScanStore } from "@/stores/scan"
 import { formatBytes, formatTimeZero } from "@/utils/format"
 import type { TrashEntry } from "@/types"
 
+interface TrashNode extends TrashEntry {
+  isLeaf?: boolean
+  children?: TrashNode[]
+}
+
 const store = useScanStore()
 const { running, percent, message, error, report } = storeToRefs(store)
 const notice = useMessage()
@@ -21,13 +26,15 @@ const dialog = useDialog()
 
 const busy = ref(false)
 const checked = ref<DataTableRowKey[]>([])
+const expandedKeys = ref<DataTableRowKey[]>([])
+const treeRows = ref<TrashNode[]>([])
 
 const rows = computed(() => report.value?.trash ?? [])
 const totalBytes = computed(() => report.value?.stats.trashBytes ?? 0)
 
-const columns: DataTableColumns<TrashEntry> = [
+const columns: DataTableColumns<TrashNode> = [
   { type: "selection" },
-  { title: "名称", key: "name", ellipsis: { tooltip: true } },
+  { title: "名称", key: "name", tree: true, ellipsis: { tooltip: true } },
   { title: "共享目录", key: "share", width: 120 },
   {
     title: "占用",
@@ -43,10 +50,42 @@ const columns: DataTableColumns<TrashEntry> = [
   },
 ]
 
-watch(rows, (list) => {
-  const living = new Set(list.map((row) => row.path))
-  checked.value = checked.value.filter((key) => living.has(String(key)))
-})
+function toNode(entry: TrashEntry): TrashNode {
+  return { ...entry, isLeaf: !entry.isDir }
+}
+
+watch(
+  rows,
+  (list) => {
+    treeRows.value = list.map(toNode)
+    checked.value = []
+    expandedKeys.value = []
+  },
+  { immediate: true },
+)
+
+async function loadChildren(raw: Record<string, unknown>) {
+  const row = raw as unknown as TrashNode
+  try {
+    const entries = await api.trashEntries(row.path)
+    row.children = entries.map(toNode)
+    row.isLeaf = row.children.length === 0
+  } catch (e) {
+    notice.error(e instanceof Error ? e.message : String(e))
+  }
+}
+
+function selectedPaths(keys: DataTableRowKey[]) {
+  const paths = Array.from(new Set(keys.map(String))).sort(
+    (a, b) => a.length - b.length,
+  )
+  const result: string[] = []
+  for (const path of paths) {
+    if (result.some((parent) => path.startsWith(`${parent}/`))) continue
+    result.push(path)
+  }
+  return result
+}
 
 onMounted(() => {
   if (!report.value && !running.value) {
@@ -55,7 +94,7 @@ onMounted(() => {
 })
 
 function removeSelected() {
-  const paths = checked.value.map(String)
+  const paths = selectedPaths(checked.value)
   if (paths.length === 0) return
   dialog.warning({
     title: "确认删除",
@@ -144,15 +183,21 @@ function removeSelected() {
       </n-flex>
 
       <n-data-table
-        v-if="rows.length"
+        v-if="treeRows.length"
         style="margin-top: 12px"
         :columns="columns"
-        :data="rows"
+        :data="treeRows"
         :bordered="false"
-        :scroll-x="560"
+        :scroll-x="640"
         :checked-row-keys="checked"
-        :row-key="(row: TrashEntry) => row.path"
+        :expanded-row-keys="expandedKeys"
+        :row-key="(row: TrashNode) => row.path"
+        :allow-checking-not-loaded="true"
+        :on-load="loadChildren"
         @update:checked-row-keys="(keys: DataTableRowKey[]) => (checked = keys)"
+        @update:expanded-row-keys="
+          (keys: DataTableRowKey[]) => (expandedKeys = keys)
+        "
       />
       <n-empty
         v-else

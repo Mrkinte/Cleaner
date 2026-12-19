@@ -137,6 +137,12 @@ func (c *Client) TargetedMoveToTrash(ctx context.Context, paths []string) (fnos.
 	return out, err
 }
 
+func (c *Client) TrashChildren(ctx context.Context, path string) ([]model.TrashEntry, error) {
+	var out []model.TrashEntry
+	err := c.call(ctx, MethodTrashChildren, trashChildrenParams{Path: path}, nil, &out)
+	return out, err
+}
+
 func (c *Client) TrashPurgePaths(ctx context.Context, paths []string, dryRun bool) (fnos.PurgeResult, error) {
 	var out fnos.PurgeResult
 	err := c.call(ctx, MethodTrashPaths, trashPathsParams{Paths: paths, DryRun: dryRun}, nil, &out)
