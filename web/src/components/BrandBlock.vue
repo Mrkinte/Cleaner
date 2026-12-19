@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useTheme } from "@/composables/useTheme"
 
+withDefaults(defineProps<{ collapsed?: boolean }>(), { collapsed: false })
+
 const { effectivePrimaryColor } = useTheme()
 </script>
 
@@ -10,7 +12,9 @@ const { effectivePrimaryColor } = useTheme()
       class="brand-block__icon"
       :style="{ backgroundColor: effectivePrimaryColor }"
     />
-    <n-text strong class="brand-block__title">Cleaner</n-text>
+    <n-text v-if="!collapsed" strong class="brand-block__title">
+      Cleaner
+    </n-text>
   </n-flex>
 </template>
 

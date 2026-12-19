@@ -21,8 +21,11 @@ import ThemeToggle from "@/components/ThemeToggle.vue"
 import { useBreakpoint } from "@/composables/useBreakpoint"
 import { loadPrimaryColor, useTheme } from "@/composables/useTheme"
 
+const SIDEBAR_COLLAPSED_KEY = "cleaner.sidebarCollapsed"
+
 const isMobile = useBreakpoint()
 const drawer = ref(false)
+const collapsed = ref(localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true")
 const route = useRoute()
 const router = useRouter()
 const { theme, themeOverrides } = useTheme()
@@ -49,6 +52,9 @@ const menuOptions: MenuOption[] = [
 
 const active = computed(() => String(route.name ?? "dashboard"))
 
+const siderContentStyle = computed(() =>
+  collapsed.value ? "padding: 16px 0" : "padding: 16px 8px",
+)
 const fixedHeight = computed(() => route.name === "disk")
 const desktopContentStyle = computed(() =>
   fixedHeight.value
@@ -64,6 +70,11 @@ const mobileContentStyle = computed(() =>
 function navigate(key: string) {
   drawer.value = false
   void router.push({ name: key })
+}
+
+function setCollapsed(value: boolean) {
+  collapsed.value = value
+  localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(value))
 }
 </script>
 
@@ -84,10 +95,16 @@ function navigate(key: string) {
           @contextmenu.prevent=""
         >
           <n-layout-sider
+            class="app__sider"
             bordered
+            :collapsed="collapsed"
+            :collapsed-width="64"
             :width="208"
+            collapse-mode="width"
+            show-trigger="bar"
             :native-scrollbar="false"
-            content-style="padding: 16px 8px"
+            :content-style="siderContentStyle"
+            @update:collapsed="setCollapsed"
           >
             <n-flex
               vertical
@@ -95,14 +112,17 @@ function navigate(key: string) {
               style="height: calc(100vh - 32px)"
             >
               <n-flex vertical>
-                <BrandBlock />
+                <BrandBlock :collapsed="collapsed" />
                 <n-menu
+                  :collapsed="collapsed"
+                  :collapsed-width="64"
+                  :collapsed-icon-size="22"
                   :value="active"
                   :options="menuOptions"
                   @update:value="navigate"
                 />
               </n-flex>
-              <ThemeToggle />
+              <ThemeToggle :collapsed="collapsed" />
             </n-flex>
           </n-layout-sider>
           <n-layout
@@ -152,3 +172,19 @@ function navigate(key: string) {
     </n-message-provider>
   </n-config-provider>
 </template>
+
+<style scoped>
+.app__sider :deep(.n-layout-toggle-bar) {
+  height: 48px;
+  top: calc(50% - 24px);
+}
+
+.app__sider :deep(.n-layout-toggle-bar__top),
+.app__sider :deep(.n-layout-toggle-bar__bottom) {
+  height: 26px;
+}
+
+.app__sider :deep(.n-layout-toggle-bar__bottom) {
+  top: 22px;
+}
+</style>

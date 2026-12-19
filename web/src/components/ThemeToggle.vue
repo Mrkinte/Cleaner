@@ -7,7 +7,10 @@ import { useTheme } from "@/composables/useTheme"
 
 const { mode, setMode } = useTheme()
 
-withDefaults(defineProps<{ iconOnly?: boolean }>(), { iconOnly: false })
+withDefaults(defineProps<{ iconOnly?: boolean; collapsed?: boolean }>(), {
+  iconOnly: false,
+  collapsed: false,
+})
 
 const dark = computed(() => mode.value === "dark")
 
@@ -33,5 +36,13 @@ function toggle() {
       <n-icon :component="dark ? SunnyOutline : MoonOutline" />
     </template>
   </n-button>
-  <n-menu v-else :value="null" :options="options" @update:value="toggle" />
+  <n-menu
+    v-else
+    :value="null"
+    :options="options"
+    :collapsed="collapsed"
+    :collapsed-width="64"
+    :collapsed-icon-size="22"
+    @update:value="toggle"
+  />
 </template>
