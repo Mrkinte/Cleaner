@@ -142,7 +142,10 @@ onMounted(load)
           </template>
           刷新
         </n-button>
-        <n-popconfirm @positive-click="clearRecords">
+        <n-popconfirm
+          :positive-button-props="{ type: 'error' }"
+          @positive-click="clearRecords"
+        >
           <template #trigger>
             <n-button
               type="error"
@@ -201,7 +204,10 @@ onMounted(load)
               </template>
               确认把该批次的条目还原到原始位置？
             </n-popconfirm>
-            <n-popconfirm @positive-click="purge(batch.id)">
+            <n-popconfirm
+              :positive-button-props="{ type: 'error' }"
+              @positive-click="purge(batch.id)"
+            >
               <template #trigger>
                 <n-button type="error" tertiary :disabled="!canPurge(batch)">
                   释放
@@ -209,9 +215,16 @@ onMounted(load)
               </template>
               释放后无法恢复，确认继续？
             </n-popconfirm>
-            <n-popconfirm @positive-click="forget(batch.id)">
+            <n-popconfirm
+              :positive-button-props="{ type: 'error' }"
+              @positive-click="forget(batch.id)"
+            >
               <template #trigger>
-                <n-button tertiary :disabled="!canDeleteRecord(batch)">
+                <n-button
+                  type="error"
+                  tertiary
+                  :disabled="!canDeleteRecord(batch)"
+                >
                   删除记录
                 </n-button>
               </template>

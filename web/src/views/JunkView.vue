@@ -152,6 +152,7 @@ function removeSelected() {
     content: `将直接删除 ${paths.length} 项垃圾文件（约 ${formatBytes(selectedBytes.value)}），删除后无法恢复。`,
     positiveText: "直接删除",
     negativeText: "取消",
+    positiveButtonProps: { type: "error" },
     onPositiveClick: async () => {
       try {
         const result = await api.junkDelete(paths, true)
@@ -202,7 +203,7 @@ onMounted(async () => {
 
         <n-flex align="center">
           <n-button
-            type="primary"
+            type="error"
             size="large"
             :loading="running"
             :disabled="selectedPaths.length === 0"

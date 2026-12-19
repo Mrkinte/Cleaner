@@ -237,6 +237,7 @@ watch(
                 />
                 <n-button
                   quaternary
+                  type="error"
                   size="small"
                   aria-label="删除分类"
                   @click="removeCategory(index)"

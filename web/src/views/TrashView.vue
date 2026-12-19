@@ -62,6 +62,7 @@ function removeSelected() {
     content: `将永久删除 ${paths.length} 项，该操作不可恢复。`,
     positiveText: "永久删除",
     negativeText: "取消",
+    positiveButtonProps: { type: "error" },
     onPositiveClick: async () => {
       busy.value = true
       try {

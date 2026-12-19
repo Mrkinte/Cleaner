@@ -115,6 +115,7 @@ function prune() {
     content: `将删除 ${containers.length} 个容器、${images.length} 个镜像，数据卷不受影响。`,
     positiveText: "永久删除",
     negativeText: "取消",
+    positiveButtonProps: { type: "error" },
     onPositiveClick: async () => {
       try {
         const response = await api.dockerPrune(containers, images, false)
@@ -151,7 +152,7 @@ onMounted(() => {
 
         <n-flex align="center">
           <n-button
-            type="primary"
+            type="error"
             size="large"
             :loading="running"
             :disabled="selectedRows.length === 0"

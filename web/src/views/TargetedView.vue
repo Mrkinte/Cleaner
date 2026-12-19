@@ -550,7 +550,7 @@ onBeforeUnmount(() => {
             <n-statistic label="已选大小" :value="formatBytes(selectedBytes)" />
           </n-flex>
           <n-button
-            type="primary"
+            type="warning"
             size="large"
             :disabled="selectedPaths.length === 0 || running"
             @click="moveSelected"

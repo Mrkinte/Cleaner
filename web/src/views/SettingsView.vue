@@ -68,6 +68,7 @@ function clearDiskData() {
     content: "将删除已建立的空间分析数据库，下次打开空间分析时会重新全量扫描。",
     positiveText: "清除",
     negativeText: "取消",
+    positiveButtonProps: { type: "error" },
     onPositiveClick: async () => {
       clearing.value = true
       try {
@@ -316,6 +317,7 @@ onBeforeRouteLeave((to) => {
             管理文件类型分类
           </n-button>
           <n-button
+            type="error"
             :loading="clearing"
             :disabled="!diskStatus?.scanned"
             @click="clearDiskData"

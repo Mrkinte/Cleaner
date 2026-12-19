@@ -134,7 +134,7 @@ onMounted(() => {
 
         <n-flex align="center">
           <n-button
-            type="primary"
+            type="warning"
             size="large"
             :loading="running"
             :disabled="selectedPaths.length === 0"
