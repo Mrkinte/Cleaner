@@ -243,6 +243,7 @@ onMounted(() => {
                   </n-ellipsis>
                   <n-tag
                     v-if="row.risk === 'review'"
+                    size="small"
                     type="warning"
                     :bordered="false"
                     style="flex: none"

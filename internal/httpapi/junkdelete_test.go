@@ -103,6 +103,14 @@ func (*junkStubEngine) DiskMoveToTrash(context.Context, string) (fnos.MoveToTras
 	return fnos.MoveToTrashResult{}, nil
 }
 
+func (*junkStubEngine) TargetedScan(context.Context, model.TargetedQuery, func(privsep.Progress)) (*model.TargetedReport, error) {
+	return &model.TargetedReport{}, nil
+}
+
+func (*junkStubEngine) TargetedMoveToTrash(context.Context, []string) (fnos.TrashMoveResult, error) {
+	return fnos.TrashMoveResult{}, nil
+}
+
 func (*junkStubEngine) TrashPurgePaths(context.Context, []string, bool) (fnos.PurgeResult, error) {
 	return fnos.PurgeResult{}, nil
 }

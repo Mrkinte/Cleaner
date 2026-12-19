@@ -169,7 +169,11 @@ onMounted(load)
         <n-flex justify="space-between">
           <n-flex vertical>
             <n-flex align="center">
-              <n-tag :type="statusType[batch.status]" :bordered="false">
+              <n-tag
+                :type="statusType[batch.status]"
+                size="small"
+                :bordered="false"
+              >
                 {{ statusText[batch.status] }}
               </n-tag>
               <n-text>{{ batch.id }}</n-text>

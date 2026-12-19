@@ -24,6 +24,11 @@ const routes: RouteRecordRaw[] = [
     component: () => import("@/views/DiskView.vue"),
   },
   {
+    path: "/targeted",
+    name: "targeted",
+    component: () => import("@/views/TargetedView.vue"),
+  },
+  {
     path: "/trash",
     name: "trash",
     component: () => import("@/views/TrashView.vue"),

@@ -247,6 +247,22 @@ func (s *Server) dispatch(ctx context.Context, req Request, w *frameWriter) {
 		result, err := s.Engine.DiskMoveToTrash(ctx, params.Path)
 		w.result(result, err)
 
+	case MethodTargetedScan:
+		var query model.TargetedQuery
+		if !decodeParams(req.Params, &query, w) {
+			return
+		}
+		report, err := s.Engine.TargetedScan(ctx, query, w.progress)
+		w.result(report, err)
+
+	case MethodTargetedTrash:
+		var params targetedTrashParams
+		if !decodeParams(req.Params, &params, w) {
+			return
+		}
+		result, err := s.Engine.TargetedMoveToTrash(ctx, params.Paths)
+		w.result(result, err)
+
 	case MethodTrashPaths:
 		var params trashPathsParams
 		if !decodeParams(req.Params, &params, w) {

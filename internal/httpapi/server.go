@@ -14,6 +14,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -49,6 +50,10 @@ type Server struct {
 
 	junkMu     sync.RWMutex
 	junkReport *model.JunkReport
+
+	targetedMu     sync.RWMutex
+	targetedReport *model.TargetedReport
+	targetedOpMu   sync.Mutex
 }
 
 func (s *Server) cfg() config.Config {
@@ -86,6 +91,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/disk/categories", s.handleDiskSaveCategories)
 	mux.HandleFunc("DELETE /api/disk/data", s.handleDiskClear)
 	mux.HandleFunc("POST /api/disk/move-to-trash", s.handleDiskMoveToTrash)
+	mux.HandleFunc("POST /api/targeted/scan", s.handleTargetedScan)
+	mux.HandleFunc("POST /api/targeted/scan/{id}/cancel", s.handleTargetedCancel)
+	mux.HandleFunc("GET /api/targeted", s.handleTargetedGet)
+	mux.HandleFunc("GET /api/targeted/entries", s.handleTargetedEntries)
+	mux.HandleFunc("POST /api/targeted/move-to-trash", s.handleTargetedMoveToTrash)
 	mux.HandleFunc("GET /api/batches", s.handleBatchList)
 	mux.HandleFunc("DELETE /api/batches", s.handleBatchClear)
 	mux.HandleFunc("GET /api/batches/{id}", s.handleBatchGet)
@@ -744,6 +754,232 @@ func (s *Server) handleDiskMoveToTrash(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+// handleTargetedScan 启动定向清理扫描。
+func (s *Server) handleTargetedScan(w http.ResponseWriter, r *http.Request) {
+	var query model.TargetedQuery
+	if err := json.NewDecoder(r.Body).Decode(&query); err != nil {
+		writeError(w, http.StatusBadRequest, "请求体解析失败: "+err.Error())
+		return
+	}
+
+	snap := s.Tasks.Start("targeted", func(ctx context.Context, report func(int, string)) (any, error) {
+		rep, err := s.Engine.TargetedScan(ctx, query, func(p privsep.Progress) {
+			report(p.Percent, p.Message)
+		})
+		if err != nil {
+			return nil, err
+		}
+		s.targetedMu.Lock()
+		s.targetedReport = rep
+		s.targetedMu.Unlock()
+		return rep.Summary(), nil
+	})
+	writeJSON(w, http.StatusAccepted, map[string]string{"taskId": snap.ID})
+}
+
+// handleTargetedCancel 取消定向清理扫描任务。
+func (s *Server) handleTargetedCancel(w http.ResponseWriter, r *http.Request) {
+	if !s.Tasks.Cancel(r.PathValue("id")) {
+		writeError(w, http.StatusConflict, "任务不存在或已结束")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"canceled": true})
+}
+
+// handleTargetedGet 返回最近一次扫描摘要。
+func (s *Server) handleTargetedGet(w http.ResponseWriter, _ *http.Request) {
+	s.targetedMu.RLock()
+	defer s.targetedMu.RUnlock()
+	if s.targetedReport == nil {
+		writeError(w, http.StatusNotFound, "尚未扫描")
+		return
+	}
+	writeJSON(w, http.StatusOK, s.targetedReport.Summary())
+}
+
+// handleTargetedEntries 分页返回扫描结果。
+func (s *Server) handleTargetedEntries(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	offset := 0
+	if raw := query.Get("offset"); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v > 0 {
+			offset = v
+		}
+	}
+	limit := 100
+	if raw := query.Get("limit"); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v > 0 {
+			limit = v
+		}
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	sortKey := query.Get("sort")
+	desc := query.Get("order") != "asc"
+
+	s.targetedMu.RLock()
+	rep := s.targetedReport
+	if rep == nil {
+		s.targetedMu.RUnlock()
+		writeError(w, http.StatusNotFound, "尚未扫描")
+		return
+	}
+	entries := append([]model.TargetedEntry(nil), rep.Entries...)
+	s.targetedMu.RUnlock()
+
+	sortTargetedEntries(entries, sortKey, desc)
+	total := len(entries)
+	if offset > total {
+		offset = total
+	}
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+	items := entries[offset:end]
+	if items == nil {
+		items = []model.TargetedEntry{}
+	}
+	writeJSON(w, http.StatusOK, model.TargetedEntryPage{Items: items, Total: total})
+}
+
+func sortTargetedEntries(entries []model.TargetedEntry, key string, desc bool) {
+	less := func(a, b model.TargetedEntry) bool {
+		switch key {
+		case "name":
+			if a.Name != b.Name {
+				return a.Name < b.Name
+			}
+		case "modified":
+			if !a.ModifiedAt.Equal(b.ModifiedAt) {
+				return a.ModifiedAt.Before(b.ModifiedAt)
+			}
+		case "created":
+			if !a.CreatedAt.Equal(b.CreatedAt) {
+				return a.CreatedAt.Before(b.CreatedAt)
+			}
+		default:
+			if a.SizeBytes != b.SizeBytes {
+				return a.SizeBytes < b.SizeBytes
+			}
+		}
+		return a.Path < b.Path
+	}
+	sort.SliceStable(entries, func(i, j int) bool {
+		if desc {
+			return less(entries[j], entries[i])
+		}
+		return less(entries[i], entries[j])
+	})
+}
+
+type targetedTrashRequest struct {
+	Paths []string `json:"paths"`
+}
+
+// handleTargetedMoveToTrash 将选中条目移至回收站。
+func (s *Server) handleTargetedMoveToTrash(w http.ResponseWriter, r *http.Request) {
+	var req targetedTrashRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "请求体解析失败: "+err.Error())
+		return
+	}
+	if len(req.Paths) == 0 {
+		writeError(w, http.StatusBadRequest, "未指定要移至回收站的条目")
+		return
+	}
+	s.targetedOpMu.Lock()
+	defer s.targetedOpMu.Unlock()
+
+	s.targetedMu.RLock()
+	rep := s.targetedReport
+	var entries []model.TargetedEntry
+	if rep != nil {
+		entries = append([]model.TargetedEntry(nil), rep.Entries...)
+	}
+	s.targetedMu.RUnlock()
+	if rep == nil {
+		writeError(w, http.StatusBadRequest, "请先执行扫描")
+		return
+	}
+
+	sizes := make(map[string]int64, len(entries))
+	for _, entry := range entries {
+		sizes[entry.Path] = entry.SizeBytes
+	}
+	seen := make(map[string]struct{}, len(req.Paths))
+	paths := make([]string, 0, len(req.Paths))
+	rejected := 0
+	for _, raw := range req.Paths {
+		clean := filepath.Clean(raw)
+		if _, ok := seen[clean]; ok {
+			continue
+		}
+		if _, ok := sizes[clean]; !ok {
+			rejected++
+			continue
+		}
+		seen[clean] = struct{}{}
+		paths = append(paths, clean)
+	}
+	if len(paths) == 0 {
+		writeError(w, http.StatusBadRequest, "没有可移至回收站的条目，请求项均不在最近一次扫描结果中")
+		return
+	}
+
+	result, err := s.Engine.TargetedMoveToTrash(r.Context(), paths)
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+
+	moved := make(map[string]struct{}, len(result.Moved))
+	var movedBytes int64
+	for _, path := range result.Moved {
+		moved[path] = struct{}{}
+		movedBytes += sizes[path]
+	}
+	if len(moved) > 0 {
+		s.targetedMu.Lock()
+		if s.targetedReport == rep {
+			s.targetedReport = withoutTargetedPaths(rep, moved)
+		}
+		s.targetedMu.Unlock()
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"moved":       len(result.Moved),
+		"bytes":       movedBytes,
+		"failed":      len(result.Failed),
+		"failedItems": result.Failed,
+		"rejected":    rejected,
+	})
+}
+
+// withoutTargetedPaths 返回移除指定路径后的报告副本。
+func withoutTargetedPaths(rep *model.TargetedReport, moved map[string]struct{}) *model.TargetedReport {
+	next := *rep
+	next.Entries = make([]model.TargetedEntry, 0, len(rep.Entries))
+	var removedBytes int64
+	for _, entry := range rep.Entries {
+		if _, ok := moved[entry.Path]; ok {
+			removedBytes += entry.SizeBytes
+			continue
+		}
+		next.Entries = append(next.Entries, entry)
+	}
+	next.TotalCount -= len(moved)
+	if next.TotalCount < 0 {
+		next.TotalCount = 0
+	}
+	next.TotalBytes -= removedBytes
+	if next.TotalBytes < 0 {
+		next.TotalBytes = 0
+	}
+	return &next
 }
 
 // handleDiskSaveCategories 保存文件类型分类规则。

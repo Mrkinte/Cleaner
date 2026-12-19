@@ -17,6 +17,35 @@ type MoveToTrashResult struct {
 	TrashPath string `json:"trashPath"`
 }
 
+// TrashMoveFailure 是移至回收站失败的条目。
+type TrashMoveFailure struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
+}
+
+// TrashMoveResult 是批量移至回收站的结果。
+type TrashMoveResult struct {
+	Moved  []string           `json:"moved"`
+	Failed []TrashMoveFailure `json:"failed"`
+}
+
+// MoveToTrashMany 逐个移至回收站，单项失败不影响其余条目。
+func (t Trash) MoveToTrashMany(ctx context.Context, paths []string) TrashMoveResult {
+	result := TrashMoveResult{Moved: []string{}, Failed: []TrashMoveFailure{}}
+	for _, path := range paths {
+		if err := ctx.Err(); err != nil {
+			result.Failed = append(result.Failed, TrashMoveFailure{Path: path, Reason: err.Error()})
+			continue
+		}
+		if _, err := t.MoveToTrash(ctx, path); err != nil {
+			result.Failed = append(result.Failed, TrashMoveFailure{Path: path, Reason: err.Error()})
+			continue
+		}
+		result.Moved = append(result.Moved, path)
+	}
+	return result
+}
+
 type movePlan struct {
 	source   string
 	userRoot string

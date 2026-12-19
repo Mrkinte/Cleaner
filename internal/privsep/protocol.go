@@ -27,6 +27,8 @@ const (
 	MethodDiskSaveCategory = "disk.categories.save"
 	MethodDiskClear        = "disk.clear"
 	MethodDiskMoveToTrash  = "disk.move_to_trash"
+	MethodTargetedScan     = "targeted.scan"
+	MethodTargetedTrash    = "targeted.move_to_trash"
 	MethodTrashPaths       = "trash.purge_paths"
 	MethodTrashExpired     = "trash.purge_expired"
 	MethodDockerInspect    = "docker.inspect"
@@ -93,6 +95,10 @@ type diskTypesParams struct {
 
 type diskMoveToTrashParams struct {
 	Path string `json:"path"`
+}
+
+type targetedTrashParams struct {
+	Paths []string `json:"paths"`
 }
 
 type trashPathsParams struct {

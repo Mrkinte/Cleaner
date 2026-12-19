@@ -17,6 +17,10 @@ import type {
   PurgeResult,
   RuntimeConfig,
   SystemInfo,
+  TargetedEntryPage,
+  TargetedMoveResult,
+  TargetedQuery,
+  TargetedReport,
   TaskSnapshot,
   UpdateInfo,
 } from "@/types"
@@ -142,6 +146,34 @@ export const api = {
     request<{ path: string; trashPath: string }>("/disk/move-to-trash", {
       method: "POST",
       body: JSON.stringify({ path }),
+    }),
+  startTargetedScan: (query: TargetedQuery) =>
+    request<{ taskId: string }>("/targeted/scan", {
+      method: "POST",
+      body: JSON.stringify(query),
+    }),
+  cancelTargetedScan: (taskId: string) =>
+    request<{ canceled: boolean }>(`/targeted/scan/${taskId}/cancel`, {
+      method: "POST",
+    }),
+  targetedReport: () => request<TargetedReport>("/targeted"),
+  targetedEntries: (query: {
+    offset: number
+    limit: number
+    sort: string
+    order: "asc" | "desc"
+  }) => {
+    const params = new URLSearchParams()
+    params.set("offset", String(query.offset))
+    params.set("limit", String(query.limit))
+    params.set("sort", query.sort)
+    params.set("order", query.order)
+    return request<TargetedEntryPage>(`/targeted/entries?${params.toString()}`)
+  },
+  targetedMoveToTrash: (paths: string[]) =>
+    request<TargetedMoveResult>("/targeted/move-to-trash", {
+      method: "POST",
+      body: JSON.stringify({ paths }),
     }),
 }
 

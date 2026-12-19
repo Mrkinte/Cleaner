@@ -320,3 +320,54 @@ export interface DiskChildrenPage {
   items: DiskNode[]
   total: number
 }
+
+export type TargetedTarget = "file" | "dir" | "both"
+
+export interface TargetedQuery {
+  root: string
+  patterns: string[]
+  excludes: string[]
+  target: TargetedTarget
+  minSize: number
+  maxSize: number
+  createdFrom: number
+  createdTo: number
+  modifiedFrom: number
+  modifiedTo: number
+  maxDepth: number
+  skipHidden: boolean
+}
+
+export interface TargetedEntry {
+  path: string
+  name: string
+  isDir: boolean
+  sizeBytes: number
+  createdAt: string
+  modifiedAt: string
+}
+
+export interface TargetedReport {
+  id: string
+  startedAt: string
+  finishedAt: string
+  query: TargetedQuery
+  entries?: TargetedEntry[]
+  totalCount: number
+  totalBytes: number
+  truncated: boolean
+  warnings: string[]
+}
+
+export interface TargetedEntryPage {
+  items: TargetedEntry[]
+  total: number
+}
+
+export interface TargetedMoveResult {
+  moved: number
+  bytes: number
+  failed: number
+  failedItems?: FailureInfo[]
+  rejected: number
+}

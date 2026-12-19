@@ -123,6 +123,20 @@ func (c *Client) DiskMoveToTrash(ctx context.Context, path string) (fnos.MoveToT
 	return out, err
 }
 
+func (c *Client) TargetedScan(ctx context.Context, query model.TargetedQuery, onProgress func(Progress)) (*model.TargetedReport, error) {
+	var out model.TargetedReport
+	if err := c.call(ctx, MethodTargetedScan, query, progressFrames(onProgress), &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) TargetedMoveToTrash(ctx context.Context, paths []string) (fnos.TrashMoveResult, error) {
+	var out fnos.TrashMoveResult
+	err := c.call(ctx, MethodTargetedTrash, targetedTrashParams{Paths: paths}, nil, &out)
+	return out, err
+}
+
 func (c *Client) TrashPurgePaths(ctx context.Context, paths []string, dryRun bool) (fnos.PurgeResult, error) {
 	var out fnos.PurgeResult
 	err := c.call(ctx, MethodTrashPaths, trashPathsParams{Paths: paths, DryRun: dryRun}, nil, &out)

@@ -23,10 +23,11 @@ type Service struct {
 	layout fnos.Layout
 	mover  *quarantine.LocalMover
 
-	docker fnos.Docker
-	junk   fnos.Junk
-	disk   fnos.Disk
-	trash  fnos.Trash
+	docker   fnos.Docker
+	junk     fnos.Junk
+	disk     fnos.Disk
+	targeted fnos.Targeted
+	trash    fnos.Trash
 
 	diskDB *diskdb.DB
 	diskMu sync.Mutex
@@ -44,13 +45,14 @@ func NewService(dataDir string) (*Service, error) {
 		return nil, err
 	}
 	return &Service{
-		layout: layout,
-		mover:  mover,
-		docker: fnos.Docker{Runner: platform.NewRunner()},
-		junk:   fnos.Junk{Layout: layout},
-		disk:   fnos.Disk{Layout: layout},
-		trash:  fnos.Trash{Layout: layout},
-		diskDB: diskDB,
+		layout:   layout,
+		mover:    mover,
+		docker:   fnos.Docker{Runner: platform.NewRunner()},
+		junk:     fnos.Junk{Layout: layout},
+		disk:     fnos.Disk{Layout: layout},
+		targeted: fnos.Targeted{Layout: layout},
+		trash:    fnos.Trash{Layout: layout},
+		diskDB:   diskDB,
 	}, nil
 }
 
@@ -246,6 +248,22 @@ func (s *Service) DiskMoveToTrash(ctx context.Context, path string) (fnos.MoveTo
 	s.diskMu.Lock()
 	defer s.diskMu.Unlock()
 	return s.trash.MoveToTrash(ctx, path)
+}
+
+// TargetedScan 按条件扫描指定父目录。
+func (s *Service) TargetedScan(ctx context.Context, query model.TargetedQuery, onProgress func(privsep.Progress)) (*model.TargetedReport, error) {
+	return s.targeted.Scan(ctx, query, func(percent int, message string) {
+		if onProgress != nil {
+			onProgress(privsep.Progress{Percent: percent, Message: message})
+		}
+	})
+}
+
+// TargetedMoveToTrash 批量移至回收站。
+func (s *Service) TargetedMoveToTrash(ctx context.Context, paths []string) (fnos.TrashMoveResult, error) {
+	s.diskMu.Lock()
+	defer s.diskMu.Unlock()
+	return s.trash.MoveToTrashMany(ctx, paths), nil
 }
 
 func (s *Service) TrashPurgePaths(ctx context.Context, paths []string, dryRun bool) (fnos.PurgeResult, error) {

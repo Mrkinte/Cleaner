@@ -331,11 +331,12 @@ onMounted(async () => {
                   >
                     {{ row.path }}
                   </n-ellipsis>
-                  <n-tag :bordered="false" style="flex: none">
+                  <n-tag :bordered="false" size="small" style="flex: none">
                     {{ row.volume }}
                   </n-tag>
                   <n-tag
                     v-if="row.isDir"
+                    size="small"
                     type="warning"
                     :bordered="false"
                     style="flex: none"
