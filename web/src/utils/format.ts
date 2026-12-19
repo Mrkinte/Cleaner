@@ -10,17 +10,31 @@ export function formatBytes(value: number): string {
   return `${size.toFixed(index === 0 ? 0 : 1)} ${units[index]}`
 }
 
-export function formatTime(iso: string): string {
-  if (!iso) return "-"
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return "-"
-  return date.toLocaleString("zh-CN", { hour12: false })
+function pad2(value: number): string {
+  return String(value).padStart(2, "0")
 }
 
-// 回收站删除时间：缺失或非法时回退为全零时间，日期与时间均按两位补零。
-export function formatTimeZero(iso: string): string {
+function parseDate(iso: string): Date | null {
+  if (!iso) return null
   const date = new Date(iso)
-  if (!iso || Number.isNaN(date.getTime())) return "0000/00/00 00:00:00"
-  const pad = (value: number) => String(value).padStart(2, "0")
-  return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+export function formatDate(iso: string, fallback = "-"): string {
+  const date = parseDate(iso)
+  if (!date) return fallback
+  return `${String(date.getFullYear()).padStart(4, "0")}/${pad2(date.getMonth() + 1)}/${pad2(date.getDate())}`
+}
+
+export function formatDateTime(
+  iso: string,
+  fallback = "0000/00/00 00:00:00",
+): string {
+  const date = parseDate(iso)
+  if (!date) return fallback
+  return `${formatDate(iso)} ${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`
+}
+
+export function formatTime(iso: string): string {
+  return formatDateTime(iso, "-")
 }

@@ -11,7 +11,7 @@ import {
 } from "@vicons/ionicons5"
 import { api } from "@/api/client"
 import { useScanStore } from "@/stores/scan"
-import { formatBytes, formatTimeZero } from "@/utils/format"
+import { formatBytes, formatDateTime } from "@/utils/format"
 import type { TrashEntry } from "@/types"
 
 interface TrashNode extends TrashEntry {
@@ -46,7 +46,7 @@ const columns: DataTableColumns<TrashNode> = [
     title: "删除时间",
     key: "modTime",
     width: 168,
-    render: (row) => formatTimeZero(row.modTime),
+    render: (row) => formatDateTime(row.modTime),
   },
 ]
 

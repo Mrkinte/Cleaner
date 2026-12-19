@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
-import { useDialog, useMessage } from "naive-ui"
+import { computed, h, onBeforeUnmount, onMounted, ref, watch } from "vue"
+import { NEllipsis, NFlex, NTag, useDialog, useMessage } from "naive-ui"
+import type { DataTableColumns, DataTableRowKey } from "naive-ui"
 import {
   FunnelOutline,
   SearchOutline,
@@ -11,7 +12,7 @@ import {
 import { api, subscribeScan } from "@/api/client"
 import FailureDialog from "@/components/FailureDialog.vue"
 import { useBreakpoint } from "@/composables/useBreakpoint"
-import { formatBytes, formatTime } from "@/utils/format"
+import { formatBytes, formatDateTime } from "@/utils/format"
 import { pickDirectory } from "@/utils/trimApp"
 import type {
   FailureInfo,
@@ -44,10 +45,12 @@ const report = ref<TargetedReport | null>(null)
 const entries = ref<TargetedEntry[]>([])
 const total = ref(0)
 const loadingEntries = ref(false)
+const reloading = ref(false)
+const resetFailed = ref(false)
 const listError = ref("")
 const sortKey = ref("size")
 const sortDesc = ref(true)
-const selected = reactive<Record<string, boolean>>({})
+const checked = ref<DataTableRowKey[]>([])
 const running = ref(false)
 const percent = ref(0)
 const message = ref("")
@@ -81,34 +84,78 @@ const sortOptions = [
   { label: "按创建时间", value: "created" },
 ]
 
+const checkedSet = computed(() => new Set(checked.value.map(String)))
+
 const selectedPaths = computed(() =>
   entries.value
-    .filter((entry) => selected[entry.path])
+    .filter((entry) => checkedSet.value.has(entry.path))
     .map((entry) => entry.path),
 )
 
 const selectedBytes = computed(() =>
   entries.value
-    .filter((entry) => selected[entry.path])
+    .filter((entry) => checkedSet.value.has(entry.path))
     .reduce((sum, entry) => sum + entry.sizeBytes, 0),
 )
 
 const hasMore = computed(() => entries.value.length < total.value)
 
-const allLoadedSelected = computed(
-  () =>
-    entries.value.length > 0 &&
-    entries.value.every((entry) => selected[entry.path]),
-)
-
-const someLoadedSelected = computed(
-  () =>
-    !allLoadedSelected.value &&
-    entries.value.some((entry) => selected[entry.path]),
-)
+const columns: DataTableColumns<TargetedEntry> = [
+  { type: "selection" },
+  {
+    title: "名称",
+    key: "name",
+    minWidth: 180,
+    render(row) {
+      const name = h(
+        NEllipsis,
+        {
+          style: "min-width: 0",
+          tooltip: {
+            contentStyle: { maxWidth: "320px", wordBreak: "break-all" },
+          },
+        },
+        { default: () => row.name },
+      )
+      if (!row.isDir) return name
+      return h(
+        NFlex,
+        { align: "center", wrap: false, size: 6, style: "min-width: 0" },
+        {
+          default: () => [
+            name,
+            h(
+              NTag,
+              {
+                size: "small",
+                type: "warning",
+                bordered: false,
+                style: "flex: none",
+              },
+              { default: () => "目录" },
+            ),
+          ],
+        },
+      )
+    },
+  },
+  { title: "路径", key: "path", minWidth: 240, ellipsis: { tooltip: true } },
+  {
+    title: "占用",
+    key: "sizeBytes",
+    width: 96,
+    render: (row) => formatBytes(row.sizeBytes),
+  },
+  {
+    title: "修改时间",
+    key: "modifiedAt",
+    width: 168,
+    render: (row) => formatDateTime(row.modifiedAt),
+  },
+]
 
 function clearSelected() {
-  for (const key of Object.keys(selected)) delete selected[key]
+  checked.value = []
 }
 
 function stop() {
@@ -187,7 +234,7 @@ async function chooseDirectory() {
   }
 }
 
-async function loadEntries(reset: boolean) {
+async function loadEntries(reset: boolean, keepRows = false) {
   if (!report.value) return
   if (!reset && (loadingEntries.value || !hasMore.value)) return
 
@@ -196,8 +243,13 @@ async function loadEntries(reset: boolean) {
   loadingEntries.value = true
   listError.value = ""
   if (reset) {
-    entries.value = []
-    total.value = 0
+    resetFailed.value = false
+    if (keepRows && entries.value.length > 0) {
+      reloading.value = true
+    } else {
+      entries.value = []
+      total.value = 0
+    }
   }
 
   try {
@@ -211,11 +263,24 @@ async function loadEntries(reset: boolean) {
     const items = page.items ?? []
     entries.value = reset ? items : [...entries.value, ...items]
     total.value = page.total ?? 0
+    resetFailed.value = false
   } catch (e) {
     if (current !== listSeq) return
+    if (reset) resetFailed.value = true
     listError.value = e instanceof Error ? e.message : String(e)
   } finally {
-    if (current === listSeq) loadingEntries.value = false
+    if (current === listSeq) {
+      loadingEntries.value = false
+      reloading.value = false
+    }
+  }
+}
+
+function retryLoad() {
+  if (resetFailed.value) {
+    void loadEntries(true, entries.value.length > 0)
+  } else {
+    void loadEntries(false)
   }
 }
 
@@ -224,12 +289,6 @@ function onScroll(event: Event) {
   if (!target || loadingEntries.value || !hasMore.value) return
   if (target.scrollTop + target.clientHeight >= target.scrollHeight - 120) {
     void loadEntries(false)
-  }
-}
-
-function toggleAllLoaded(value: boolean) {
-  for (const entry of entries.value) {
-    selected[entry.path] = value
   }
 }
 
@@ -346,7 +405,7 @@ function moveSelected() {
 watch([sortKey, sortDesc], () => {
   if (!report.value) return
   clearSelected()
-  void loadEntries(true)
+  void loadEntries(true, true)
 })
 
 onMounted(async () => {
@@ -584,19 +643,9 @@ onBeforeUnmount(() => {
           :wrap="true"
           :size="12"
         >
-          <n-flex align="center" :size="8">
-            <n-checkbox
-              :checked="allLoadedSelected"
-              :indeterminate="someLoadedSelected"
-              size="large"
-              @update:checked="toggleAllLoaded"
-            >
-              全选已加载
-            </n-checkbox>
-            <n-text depth="3">
-              已加载 {{ entries.length }} / {{ total }} 项
-            </n-text>
-          </n-flex>
+          <n-text depth="3">
+            已加载 {{ entries.length }} / {{ total }} 项
+          </n-text>
           <n-flex align="center" :size="8">
             <n-select
               v-model:value="sortKey"
@@ -618,103 +667,30 @@ onBeforeUnmount(() => {
           </n-flex>
         </n-flex>
 
-        <n-list
+        <n-data-table
           v-if="entries.length > 0"
-          hoverable
-          :show-divider="false"
-          class="targeted-view__list"
-        >
-          <n-virtual-list
-            :items="entries"
-            :item-size="64"
-            :item-resizable="false"
-            key-field="path"
-            :on-scroll="onScroll"
-            style="height: 100%"
-          >
-            <template #default="{ item }">
-              <n-list-item style="height: 64px">
-                <n-flex
-                  align="center"
-                  :wrap="false"
-                  :size="10"
-                  style="width: 100%; min-width: 0"
-                >
-                  <n-checkbox
-                    v-model:checked="selected[item.path]"
-                    size="large"
-                    style="flex: none"
-                  />
-                  <n-flex vertical :size="2" style="flex: 1; min-width: 0">
-                    <n-flex
-                      align="center"
-                      :wrap="false"
-                      :size="6"
-                      style="min-width: 0"
-                    >
-                      <n-ellipsis
-                        style="font-size: 13px; line-height: 18px"
-                        :tooltip="{
-                          contentStyle: {
-                            maxWidth: '520px',
-                            wordBreak: 'break-all',
-                          },
-                        }"
-                      >
-                        {{ item.name }}
-                      </n-ellipsis>
-                      <n-tag
-                        v-if="item.isDir"
-                        size="small"
-                        type="warning"
-                        :bordered="false"
-                        style="flex: none"
-                      >
-                        目录
-                      </n-tag>
-                    </n-flex>
-                    <n-text
-                      depth="3"
-                      style="font-size: 11px; line-height: 16px"
-                    >
-                      <n-ellipsis
-                        :tooltip="{
-                          contentStyle: {
-                            maxWidth: '520px',
-                            wordBreak: 'break-all',
-                          },
-                        }"
-                      >
-                        {{ item.path }}
-                      </n-ellipsis>
-                    </n-text>
-                  </n-flex>
-                  <n-flex vertical align="end" :size="2" style="flex: none">
-                    <n-text depth="3" class="targeted-view__size">
-                      {{ formatBytes(item.sizeBytes) }}
-                    </n-text>
-                    <n-text
-                      depth="3"
-                      style="
-                        font-size: 11px;
-                        line-height: 16px;
-                        white-space: nowrap;
-                      "
-                    >
-                      修改 {{ formatTime(item.modifiedAt) }}
-                    </n-text>
-                  </n-flex>
-                </n-flex>
-              </n-list-item>
-            </template>
-          </n-virtual-list>
-        </n-list>
+          :columns="columns"
+          :data="entries"
+          :bordered="false"
+          :loading="reloading"
+          :scroll-x="760"
+          :max-height="isMobile ? 360 : 420"
+          :checked-row-keys="checked"
+          :row-key="(row: TargetedEntry) => row.path"
+          :on-scroll="onScroll"
+          @update:checked-row-keys="
+            (keys: DataTableRowKey[]) => (checked = keys)
+          "
+        />
 
-        <n-flex v-if="entries.length > 0 && loadingEntries" justify="center">
+        <n-flex
+          v-if="entries.length > 0 && loadingEntries && !reloading"
+          justify="center"
+        >
           <n-spin size="small" />
         </n-flex>
         <n-flex v-else-if="entries.length > 0 && listError" justify="center">
-          <n-button text type="error" size="small" @click="loadEntries(false)">
+          <n-button text type="error" size="small" @click="retryLoad">
             {{ listError }}，点击重试
           </n-button>
         </n-flex>
@@ -774,27 +750,10 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.targeted-view__list {
-  height: 420px;
-  overflow: hidden;
-}
-
-.targeted-view__size {
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
 .targeted-view__warning {
   padding: 4px 0;
   font-size: 12px;
   color: var(--n-text-color-2);
   word-break: break-all;
-}
-
-@media (max-width: 767px) {
-  .targeted-view__list {
-    height: 360px;
-  }
 }
 </style>

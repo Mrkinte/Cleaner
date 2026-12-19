@@ -14,7 +14,7 @@ import {
   TrashOutline,
 } from "@vicons/ionicons5"
 import { chartColorMap } from "@/utils/chartColors"
-import { formatBytes } from "@/utils/format"
+import { formatBytes, formatDate } from "@/utils/format"
 import type { DiskNode, DiskSortKey } from "@/types"
 
 const props = defineProps<{
@@ -214,15 +214,6 @@ function percentLabel(bytes: number) {
   return `${percent >= 10 ? percent.toFixed(0) : percent.toFixed(1)}%`
 }
 
-function dateLabel(iso: string) {
-  const date = new Date(iso)
-  if (!iso || Number.isNaN(date.getTime())) return "-"
-  const year = String(date.getFullYear()).padStart(4, "0")
-  const month = String(date.getMonth() + 1).padStart(2, "0")
-  const day = String(date.getDate()).padStart(2, "0")
-  return `${year}/${month}/${day}`
-}
-
 function onScroll(event: Event) {
   menu.show = false
   const target = event.target as HTMLElement | null
@@ -325,7 +316,7 @@ function onScroll(event: Event) {
           {{ row.itemCount.toLocaleString("zh-CN") }} 项
         </div>
         <div class="disk-list__cell disk-list__cell--time">
-          {{ dateLabel(row.modTime) }}
+          {{ formatDate(row.modTime) }}
         </div>
       </div>
 
@@ -385,7 +376,7 @@ function onScroll(event: Event) {
 
 .disk-list__head {
   flex: none;
-  height: 34px;
+  height: 40px;
   padding: 0 12px;
   border-top: 1px solid var(--n-border-color);
   border-bottom: 1px solid var(--n-border-color);
@@ -407,7 +398,7 @@ function onScroll(event: Event) {
 }
 
 .disk-list__row {
-  height: 36px;
+  height: 40px;
   padding: 0 12px;
   cursor: pointer;
 }

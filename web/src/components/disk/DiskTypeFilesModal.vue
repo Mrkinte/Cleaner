@@ -2,10 +2,10 @@
 import { computed, h, reactive, ref, watch } from "vue"
 import type { Component } from "vue"
 import { NIcon } from "naive-ui"
-import type { MenuOption } from "naive-ui"
+import type { DataTableColumns, MenuOption } from "naive-ui"
 import { FolderOpenOutline } from "@vicons/ionicons5"
 import { api } from "@/api/client"
-import { formatBytes } from "@/utils/format"
+import { formatBytes, formatDateTime } from "@/utils/format"
 import type { DiskNode } from "@/types"
 
 const PAGE_SIZE = 200
@@ -30,6 +30,29 @@ const error = ref("")
 let seq = 0
 
 const hasMore = computed(() => items.value.length < total.value)
+
+const columns: DataTableColumns<DiskNode> = [
+  { title: "名称", key: "name", minWidth: 160, ellipsis: { tooltip: true } },
+  { title: "路径", key: "path", minWidth: 220, ellipsis: { tooltip: true } },
+  {
+    title: "占用",
+    key: "sizeBytes",
+    width: 96,
+    render: (row) => formatBytes(row.sizeBytes),
+  },
+  {
+    title: "修改时间",
+    key: "modTime",
+    width: 168,
+    render: (row) => formatDateTime(row.modTime),
+  },
+]
+
+function rowProps(row: DiskNode) {
+  return {
+    onContextmenu: (event: MouseEvent) => onContextMenu(event, row),
+  }
+}
 
 const menu = reactive({
   show: false,
@@ -138,49 +161,16 @@ watch(
     <n-flex vertical :size="8">
       <n-text depth="3"> 共 {{ total.toLocaleString("zh-CN") }} 个文件 </n-text>
 
-      <n-list
+      <n-data-table
         v-if="items.length > 0"
-        hoverable
-        :show-divider="false"
-        style="height: 50vh; overflow: hidden"
-      >
-        <n-virtual-list
-          :items="items"
-          :item-size="60"
-          :item-resizable="false"
-          key-field="path"
-          :on-scroll="onScroll"
-          style="height: 100%"
-        >
-          <template #default="{ item }">
-            <n-list-item
-              style="height: 60px"
-              @contextmenu="onContextMenu($event, item)"
-            >
-              <n-flex vertical :size="2" style="min-width: 0">
-                <n-ellipsis style="font-size: 13px; line-height: 18px">
-                  {{ item.name }}
-                </n-ellipsis>
-                <n-text depth="3" style="font-size: 11px; line-height: 16px">
-                  <n-ellipsis>{{ item.path }}</n-ellipsis>
-                </n-text>
-              </n-flex>
-              <template #suffix>
-                <n-text
-                  depth="3"
-                  style="
-                    font-size: 12px;
-                    font-variant-numeric: tabular-nums;
-                    white-space: nowrap;
-                  "
-                >
-                  {{ formatBytes(item.sizeBytes) }}
-                </n-text>
-              </template>
-            </n-list-item>
-          </template>
-        </n-virtual-list>
-      </n-list>
+        :columns="columns"
+        :data="items"
+        :bordered="false"
+        max-height="50vh"
+        :row-key="(row: DiskNode) => row.path"
+        :row-props="rowProps"
+        :on-scroll="onScroll"
+      />
 
       <n-flex v-else-if="loading" justify="center">
         <n-spin size="small" />
