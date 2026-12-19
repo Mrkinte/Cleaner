@@ -1,29 +1,29 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
-import { storeToRefs } from "pinia";
-import { useDialog, useMessage } from "naive-ui";
-import type { DataTableColumns, DataTableRowKey } from "naive-ui";
+import { computed, onMounted, ref, watch } from "vue"
+import { storeToRefs } from "pinia"
+import { useDialog, useMessage } from "naive-ui"
+import type { DataTableColumns, DataTableRowKey } from "naive-ui"
 import {
   FlashOutline,
   TrashOutline,
   RefreshOutline,
   CheckmarkCircleOutline,
-} from "@vicons/ionicons5";
-import { api } from "@/api/client";
-import { useScanStore } from "@/stores/scan";
-import { formatBytes, formatTimeZero } from "@/utils/format";
-import type { TrashEntry } from "@/types";
+} from "@vicons/ionicons5"
+import { api } from "@/api/client"
+import { useScanStore } from "@/stores/scan"
+import { formatBytes, formatTimeZero } from "@/utils/format"
+import type { TrashEntry } from "@/types"
 
-const store = useScanStore();
-const { running, percent, message, error, report } = storeToRefs(store);
-const notice = useMessage();
-const dialog = useDialog();
+const store = useScanStore()
+const { running, percent, message, error, report } = storeToRefs(store)
+const notice = useMessage()
+const dialog = useDialog()
 
-const busy = ref(false);
-const checked = ref<DataTableRowKey[]>([]);
+const busy = ref(false)
+const checked = ref<DataTableRowKey[]>([])
 
-const rows = computed(() => report.value?.trash ?? []);
-const totalBytes = computed(() => report.value?.stats.trashBytes ?? 0);
+const rows = computed(() => report.value?.trash ?? [])
+const totalBytes = computed(() => report.value?.stats.trashBytes ?? 0)
 
 const columns: DataTableColumns<TrashEntry> = [
   { type: "selection" },
@@ -41,46 +41,46 @@ const columns: DataTableColumns<TrashEntry> = [
     width: 168,
     render: (row) => formatTimeZero(row.modTime),
   },
-];
+]
 
 watch(rows, (list) => {
-  const living = new Set(list.map((row) => row.path));
-  checked.value = checked.value.filter((key) => living.has(String(key)));
-});
+  const living = new Set(list.map((row) => row.path))
+  checked.value = checked.value.filter((key) => living.has(String(key)))
+})
 
 onMounted(() => {
   if (!report.value && !running.value) {
-    void store.start();
+    void store.start()
   }
-});
+})
 
 function removeSelected() {
-  const paths = checked.value.map(String);
-  if (paths.length === 0) return;
+  const paths = checked.value.map(String)
+  if (paths.length === 0) return
   dialog.warning({
     title: "确认删除",
     content: `将永久删除 ${paths.length} 项，该操作不可恢复。`,
     positiveText: "永久删除",
     negativeText: "取消",
     onPositiveClick: async () => {
-      busy.value = true;
+      busy.value = true
       try {
-        const result = await api.trashDelete(paths, false);
+        const result = await api.trashDelete(paths, false)
         notice.success(
           `已删除 ${result.removed} 项，释放 ${formatBytes(result.bytes)}`,
-        );
+        )
         if (result.failed > 0) {
-          notice.warning(`${result.failed} 项删除失败`);
+          notice.warning(`${result.failed} 项删除失败`)
         }
-        checked.value = [];
-        await store.start();
+        checked.value = []
+        await store.start()
       } catch (e) {
-        notice.error(e instanceof Error ? e.message : String(e));
+        notice.error(e instanceof Error ? e.message : String(e))
       } finally {
-        busy.value = false;
+        busy.value = false
       }
     },
-  });
+  })
 }
 </script>
 
@@ -156,7 +156,7 @@ function removeSelected() {
       <n-empty
         v-else
         :description="running ? '扫描中' : '回收站为空'"
-        style="margin: 64px 0;"
+        style="margin: 64px 0"
       >
         <template #icon>
           <n-icon :component="TrashOutline" />

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/mrkinte/cleaner/internal/config"
+	"github.com/mrkinte/cleaner/internal/fnos"
 	"github.com/mrkinte/cleaner/internal/model"
 	"github.com/mrkinte/cleaner/internal/privsep"
 	"github.com/mrkinte/cleaner/internal/quarantine"
@@ -72,6 +74,18 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/junk/scan", s.handleJunkScan)
 	mux.HandleFunc("GET /api/junk", s.handleJunkGet)
 	mux.HandleFunc("POST /api/junk/delete", s.handleJunkDelete)
+	mux.HandleFunc("POST /api/disk/scan", s.handleDiskScan)
+	mux.HandleFunc("POST /api/disk/scan/{id}/cancel", s.handleDiskCancel)
+	mux.HandleFunc("GET /api/disk/window", s.handleDiskWindow)
+	mux.HandleFunc("GET /api/disk/overview", s.handleDiskOverview)
+	mux.HandleFunc("GET /api/disk/status", s.handleDiskStatus)
+	mux.HandleFunc("GET /api/disk/children", s.handleDiskChildren)
+	mux.HandleFunc("GET /api/disk/types", s.handleDiskTypes)
+	mux.HandleFunc("GET /api/disk/type-files", s.handleDiskTypeFiles)
+	mux.HandleFunc("GET /api/disk/categories", s.handleDiskCategories)
+	mux.HandleFunc("PUT /api/disk/categories", s.handleDiskSaveCategories)
+	mux.HandleFunc("DELETE /api/disk/data", s.handleDiskClear)
+	mux.HandleFunc("POST /api/disk/move-to-trash", s.handleDiskMoveToTrash)
 	mux.HandleFunc("GET /api/batches", s.handleBatchList)
 	mux.HandleFunc("DELETE /api/batches", s.handleBatchClear)
 	mux.HandleFunc("GET /api/batches/{id}", s.handleBatchGet)
@@ -570,6 +584,194 @@ func withoutJunkPaths(rep *model.JunkReport, removed map[string]struct{}) *model
 	next.TotalCount = len(next.Entries)
 	next.TotalBytes = total
 	return &next
+}
+
+type diskScanRequest struct {
+	Root string `json:"root"`
+}
+
+// handleDiskScan 启动一次空间分析扫描。root 为空时扫描全部存储空间。
+func (s *Server) handleDiskScan(w http.ResponseWriter, r *http.Request) {
+	var req diskScanRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, "请求体解析失败: "+err.Error())
+		return
+	}
+
+	snap := s.Tasks.Start("disk", func(ctx context.Context, report func(int, string)) (any, error) {
+		return s.Engine.DiskScan(ctx, req.Root, func(p privsep.Progress) {
+			report(p.Percent, p.Message)
+		})
+	})
+	writeJSON(w, http.StatusAccepted, map[string]string{"taskId": snap.ID})
+}
+
+// handleDiskWindow 从最近一次扫描的目录树中读取指定目录的下钻窗口。
+func (s *Server) handleDiskWindow(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimSpace(r.URL.Query().Get("path"))
+	if path == "" {
+		writeError(w, http.StatusBadRequest, "缺少 path 参数")
+		return
+	}
+
+	node, err := s.Engine.DiskWindow(r.Context(), path, fnos.DiskWindowDepth)
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, node)
+}
+
+// handleDiskCancel 取消正在运行的空间分析任务。
+func (s *Server) handleDiskCancel(w http.ResponseWriter, r *http.Request) {
+	if !s.Tasks.Cancel(r.PathValue("id")) {
+		writeError(w, http.StatusConflict, "任务不存在或已结束")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"canceled": true})
+}
+
+// handleDiskOverview 返回空间分析持久化数据的概览。
+func (s *Server) handleDiskOverview(w http.ResponseWriter, r *http.Request) {
+	overview, err := s.Engine.DiskOverview(r.Context())
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, overview)
+}
+
+// handleDiskStatus 返回空间分析持久化数据的简要状态。
+func (s *Server) handleDiskStatus(w http.ResponseWriter, r *http.Request) {
+	status, err := s.Engine.DiskStatus(r.Context())
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, status)
+}
+
+// handleDiskChildren 分页查询目录子项。
+func (s *Server) handleDiskChildren(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	q := model.DiskChildrenQuery{
+		Path: query.Get("path"),
+		Sort: query.Get("sort"),
+		Desc: query.Get("order") != "asc",
+	}
+	if raw := query.Get("offset"); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v >= 0 {
+			q.Offset = v
+		}
+	}
+	if raw := query.Get("limit"); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v > 0 {
+			q.Limit = v
+		}
+	}
+	page, err := s.Engine.DiskChildren(r.Context(), q)
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, page)
+}
+
+// handleDiskTypes 统计指定目录范围内各类型文件的体积与数量。
+func (s *Server) handleDiskTypes(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimSpace(r.URL.Query().Get("path"))
+	report, err := s.Engine.DiskTypes(r.Context(), path)
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, report)
+}
+
+// handleDiskTypeFiles 分页查询指定目录范围内某类型的文件。
+func (s *Server) handleDiskTypeFiles(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	q := model.DiskTypeFilesQuery{
+		Path:     strings.TrimSpace(query.Get("path")),
+		Category: strings.TrimSpace(query.Get("category")),
+	}
+	if q.Category == "" {
+		writeError(w, http.StatusBadRequest, "缺少 category 参数")
+		return
+	}
+	if raw := query.Get("offset"); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v >= 0 {
+			q.Offset = v
+		}
+	}
+	if raw := query.Get("limit"); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v > 0 {
+			q.Limit = v
+		}
+	}
+	page, err := s.Engine.DiskTypeFiles(r.Context(), q)
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, page)
+}
+
+// handleDiskCategories 返回文件类型分类规则。
+func (s *Server) handleDiskCategories(w http.ResponseWriter, r *http.Request) {
+	result, err := s.Engine.DiskCategories(r.Context())
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+type diskMoveToTrashRequest struct {
+	Path string `json:"path"`
+}
+
+// handleDiskMoveToTrash 将指定目录或文件移至回收站。
+func (s *Server) handleDiskMoveToTrash(w http.ResponseWriter, r *http.Request) {
+	var req diskMoveToTrashRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "请求体解析失败: "+err.Error())
+		return
+	}
+	result, err := s.Engine.DiskMoveToTrash(r.Context(), req.Path)
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+// handleDiskSaveCategories 保存文件类型分类规则。
+func (s *Server) handleDiskSaveCategories(w http.ResponseWriter, r *http.Request) {
+	var payload model.DiskCategories
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeError(w, http.StatusBadRequest, "请求体解析失败: "+err.Error())
+		return
+	}
+	if payload.Categories == nil {
+		writeError(w, http.StatusBadRequest, "缺少 categories 参数")
+		return
+	}
+	result, err := s.Engine.DiskSaveCategories(r.Context(), payload.Categories)
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+// handleDiskClear 清空空间分析持久化数据。
+func (s *Server) handleDiskClear(w http.ResponseWriter, r *http.Request) {
+	if err := s.Engine.DiskClear(r.Context()); err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"cleared": true})
 }
 
 type dockerPruneRequest struct {

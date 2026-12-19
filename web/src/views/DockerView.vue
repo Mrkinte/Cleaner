@@ -1,114 +1,114 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, watch } from "vue";
-import { storeToRefs } from "pinia";
-import { useDialog, useMessage } from "naive-ui";
+import { computed, onMounted, reactive, watch } from "vue"
+import { storeToRefs } from "pinia"
+import { useDialog, useMessage } from "naive-ui"
 import {
   CheckmarkCircleOutline,
   CubeOutline,
   FlashOutline,
   RefreshOutline,
-} from "@vicons/ionicons5";
-import { api } from "@/api/client";
-import { useScanStore } from "@/stores/scan";
-import { formatBytes } from "@/utils/format";
-import type { DockerKind, DockerResource } from "@/types";
+} from "@vicons/ionicons5"
+import { api } from "@/api/client"
+import { useScanStore } from "@/stores/scan"
+import { formatBytes } from "@/utils/format"
+import type { DockerKind, DockerResource } from "@/types"
 
-const store = useScanStore();
-const { running, percent, message, error, report } = storeToRefs(store);
-const notice = useMessage();
-const dialog = useDialog();
+const store = useScanStore()
+const { running, percent, message, error, report } = storeToRefs(store)
+const notice = useMessage()
+const dialog = useDialog()
 
 const ellipsisTooltip = {
   contentStyle: { maxWidth: "520px", wordBreak: "break-all" },
-} as const;
+} as const
 
 const groups: Array<{ key: DockerKind; title: string }> = [
   { key: "container", title: "容器" },
   { key: "image", title: "镜像" },
   { key: "volume", title: "数据卷" },
-];
+]
 
-const selected = reactive<Record<string, boolean>>({});
+const selected = reactive<Record<string, boolean>>({})
 
-const resources = computed(() => report.value?.docker ?? []);
+const resources = computed(() => report.value?.docker ?? [])
 
 const usable = (rows: DockerResource[]) =>
-  rows.filter((row) => row.risk !== "forbidden");
+  rows.filter((row) => row.risk !== "forbidden")
 
-const candidates = computed(() => usable(resources.value));
+const candidates = computed(() => usable(resources.value))
 
 const grouped = computed(() =>
   groups
     .map((group) => {
-      const rows = candidates.value.filter((row) => row.kind === group.key);
-      const bytes = rows.reduce((sum, row) => sum + row.sizeBytes, 0);
-      return { ...group, rows, bytes };
+      const rows = candidates.value.filter((row) => row.kind === group.key)
+      const bytes = rows.reduce((sum, row) => sum + row.sizeBytes, 0)
+      return { ...group, rows, bytes }
     })
     .filter((group) => group.rows.length > 0),
-);
+)
 
 const selectedRows = computed(() =>
   resources.value.filter((row) => selected[row.id]),
-);
+)
 
 const selectedBytes = computed(() =>
   selectedRows.value.reduce((sum, row) => sum + row.sizeBytes, 0),
-);
+)
 
 watch(resources, (list) => {
-  for (const key of Object.keys(selected)) delete selected[key];
+  for (const key of Object.keys(selected)) delete selected[key]
   for (const item of list) {
-    if (item.risk !== "forbidden") selected[item.id] = item.risk === "safe";
+    if (item.risk !== "forbidden") selected[item.id] = item.risk === "safe"
   }
-});
+})
 
 function isChecked(rows: DockerResource[]) {
-  const list = usable(rows);
-  return list.length > 0 && list.every((row) => selected[row.id]);
+  const list = usable(rows)
+  return list.length > 0 && list.every((row) => selected[row.id])
 }
 
 function isIndeterminate(rows: DockerResource[]) {
-  const list = usable(rows);
-  const count = list.filter((row) => selected[row.id]).length;
-  return count > 0 && count < list.length;
+  const list = usable(rows)
+  const count = list.filter((row) => selected[row.id]).length
+  return count > 0 && count < list.length
 }
 
 function toggleGroup(rows: DockerResource[], value: boolean) {
-  for (const row of usable(rows)) selected[row.id] = value;
+  for (const row of usable(rows)) selected[row.id] = value
 }
 
 function shortId(row: DockerResource) {
-  return row.kind === "volume" ? row.id : row.id.slice(0, 12);
+  return row.kind === "volume" ? row.id : row.id.slice(0, 12)
 }
 
 function metaText(row: DockerResource) {
-  const parts = [shortId(row)];
+  const parts = [shortId(row)]
   if (row.kind === "container") {
-    if (row.status) parts.push(row.status);
+    if (row.status) parts.push(row.status)
   } else {
-    parts.push(...row.reasons);
+    parts.push(...row.reasons)
   }
-  return parts.join(" · ");
+  return parts.join(" · ")
 }
 
 function riskLabel(row: DockerResource) {
-  if (row.risk === "forbidden") return "保留";
-  if (row.risk === "review") return "需确认";
-  return "";
+  if (row.risk === "forbidden") return "保留"
+  if (row.risk === "review") return "需确认"
+  return ""
 }
 
 function riskTagType(row: DockerResource): "success" | "warning" {
-  return row.risk === "forbidden" ? "success" : "warning";
+  return row.risk === "forbidden" ? "success" : "warning"
 }
 
 function prune() {
-  if (selectedRows.value.length === 0) return;
+  if (selectedRows.value.length === 0) return
   const containers = selectedRows.value
     .filter((row) => row.kind === "container")
-    .map((row) => row.id);
+    .map((row) => row.id)
   const images = selectedRows.value
     .filter((row) => row.kind === "image")
-    .map((row) => row.id);
+    .map((row) => row.id)
 
   dialog.warning({
     title: "确认删除",
@@ -117,27 +117,27 @@ function prune() {
     negativeText: "取消",
     onPositiveClick: async () => {
       try {
-        const response = await api.dockerPrune(containers, images, false);
-        notice.success(`已删除 ${response.result.removed} 项`);
+        const response = await api.dockerPrune(containers, images, false)
+        notice.success(`已删除 ${response.result.removed} 项`)
         if (response.rejected > 0) {
-          notice.warning(`${response.rejected} 项已失效，已跳过`);
+          notice.warning(`${response.rejected} 项已失效，已跳过`)
         }
         if (response.result.failed > 0) {
-          notice.warning(`${response.result.failed} 项删除失败`);
+          notice.warning(`${response.result.failed} 项删除失败`)
         }
-        await store.start();
+        await store.start()
       } catch (e) {
-        notice.error(e instanceof Error ? e.message : String(e));
+        notice.error(e instanceof Error ? e.message : String(e))
       }
     },
-  });
+  })
 }
 
 onMounted(() => {
   if (!report.value && !running.value) {
-    void store.start();
+    void store.start()
   }
-});
+})
 </script>
 
 <template>
@@ -275,7 +275,7 @@ onMounted(() => {
       <n-empty
         v-if="!running && candidates.length === 0"
         description="没有可清理的 Docker 资源"
-        style="margin: 64px 0;"
+        style="margin: 64px 0"
       >
         <template #icon>
           <n-icon :component="CubeOutline" />

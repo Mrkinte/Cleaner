@@ -5,24 +5,36 @@ import (
 	"errors"
 	"time"
 
+	"github.com/mrkinte/cleaner/internal/model"
 	"github.com/mrkinte/cleaner/internal/quarantine"
 )
 
 // 方法名。每个连接处理一条请求，响应为若干帧。
 const (
-	MethodSystem        = "system.info"
-	MethodInstalled     = "apps.installed"
-	MethodScan          = "scan.run"
-	MethodJunkScan      = "junk.scan"
-	MethodJunkDelete    = "junk.delete"
-	MethodTrashPaths    = "trash.purge_paths"
-	MethodTrashExpired  = "trash.purge_expired"
-	MethodDockerInspect = "docker.inspect"
-	MethodDockerPrune   = "docker.prune"
-	MethodPlan          = "quarantine.plan"
-	MethodMove          = "quarantine.move"
-	MethodRestore       = "quarantine.restore"
-	MethodPurge         = "quarantine.purge"
+	MethodSystem           = "system.info"
+	MethodInstalled        = "apps.installed"
+	MethodScan             = "scan.run"
+	MethodJunkScan         = "junk.scan"
+	MethodJunkDelete       = "junk.delete"
+	MethodDiskScan         = "disk.scan"
+	MethodDiskWindow       = "disk.window"
+	MethodDiskOverview     = "disk.overview"
+	MethodDiskStatus       = "disk.status"
+	MethodDiskChildren     = "disk.children"
+	MethodDiskTypes        = "disk.types"
+	MethodDiskTypeFiles    = "disk.type_files"
+	MethodDiskCategories   = "disk.categories"
+	MethodDiskSaveCategory = "disk.categories.save"
+	MethodDiskClear        = "disk.clear"
+	MethodDiskMoveToTrash  = "disk.move_to_trash"
+	MethodTrashPaths       = "trash.purge_paths"
+	MethodTrashExpired     = "trash.purge_expired"
+	MethodDockerInspect    = "docker.inspect"
+	MethodDockerPrune      = "docker.prune"
+	MethodPlan             = "quarantine.plan"
+	MethodMove             = "quarantine.move"
+	MethodRestore          = "quarantine.restore"
+	MethodPurge            = "quarantine.purge"
 )
 
 // 响应帧类型。
@@ -64,6 +76,23 @@ type scanParams struct {
 type junkDeleteParams struct {
 	Paths  []string `json:"paths"`
 	DryRun bool     `json:"dryRun"`
+}
+
+type diskScanParams struct {
+	Root string `json:"root,omitempty"`
+}
+
+type diskWindowParams struct {
+	Path  string `json:"path"`
+	Depth int    `json:"depth,omitempty"`
+}
+
+type diskTypesParams struct {
+	Path string `json:"path"`
+}
+
+type diskMoveToTrashParams struct {
+	Path string `json:"path"`
 }
 
 type trashPathsParams struct {
@@ -110,6 +139,10 @@ func ErrorCode(err error) string {
 	var remote *RemoteError
 	if errors.As(err, &remote) {
 		return remote.Code
+	}
+	var invalid *model.InvalidError
+	if errors.As(err, &invalid) {
+		return CodeInvalid
 	}
 	if errors.Is(err, ErrUnavailable) {
 		return CodeUnavailable

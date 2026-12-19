@@ -56,6 +56,73 @@ func (c *Client) JunkDelete(ctx context.Context, paths []string, dryRun bool) (f
 	return out, err
 }
 
+func (c *Client) DiskScan(ctx context.Context, root string, onProgress func(Progress)) (*model.DiskReport, error) {
+	var out model.DiskReport
+	params := diskScanParams{Root: root}
+	if err := c.call(ctx, MethodDiskScan, params, progressFrames(onProgress), &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) DiskWindow(ctx context.Context, path string, depth int) (model.DiskNode, error) {
+	var out model.DiskNode
+	err := c.call(ctx, MethodDiskWindow, diskWindowParams{Path: path, Depth: depth}, nil, &out)
+	return out, err
+}
+
+func (c *Client) DiskOverview(ctx context.Context) (model.DiskOverview, error) {
+	var out model.DiskOverview
+	err := c.call(ctx, MethodDiskOverview, nil, nil, &out)
+	return out, err
+}
+
+func (c *Client) DiskStatus(ctx context.Context) (model.DiskStatus, error) {
+	var out model.DiskStatus
+	err := c.call(ctx, MethodDiskStatus, nil, nil, &out)
+	return out, err
+}
+
+func (c *Client) DiskChildren(ctx context.Context, query model.DiskChildrenQuery) (model.DiskChildrenPage, error) {
+	var out model.DiskChildrenPage
+	err := c.call(ctx, MethodDiskChildren, query, nil, &out)
+	return out, err
+}
+
+func (c *Client) DiskTypes(ctx context.Context, path string) (model.DiskTypeReport, error) {
+	var out model.DiskTypeReport
+	err := c.call(ctx, MethodDiskTypes, diskTypesParams{Path: path}, nil, &out)
+	return out, err
+}
+
+func (c *Client) DiskTypeFiles(ctx context.Context, query model.DiskTypeFilesQuery) (model.DiskTypeFilesPage, error) {
+	var out model.DiskTypeFilesPage
+	err := c.call(ctx, MethodDiskTypeFiles, query, nil, &out)
+	return out, err
+}
+
+func (c *Client) DiskCategories(ctx context.Context) (model.DiskCategories, error) {
+	var out model.DiskCategories
+	err := c.call(ctx, MethodDiskCategories, nil, nil, &out)
+	return out, err
+}
+
+func (c *Client) DiskSaveCategories(ctx context.Context, categories []model.DiskCategory) (model.DiskCategories, error) {
+	var out model.DiskCategories
+	err := c.call(ctx, MethodDiskSaveCategory, model.DiskCategories{Categories: categories}, nil, &out)
+	return out, err
+}
+
+func (c *Client) DiskClear(ctx context.Context) error {
+	return c.call(ctx, MethodDiskClear, nil, nil, nil)
+}
+
+func (c *Client) DiskMoveToTrash(ctx context.Context, path string) (fnos.MoveToTrashResult, error) {
+	var out fnos.MoveToTrashResult
+	err := c.call(ctx, MethodDiskMoveToTrash, diskMoveToTrashParams{Path: path}, nil, &out)
+	return out, err
+}
+
 func (c *Client) TrashPurgePaths(ctx context.Context, paths []string, dryRun bool) (fnos.PurgeResult, error) {
 	var out fnos.PurgeResult
 	err := c.call(ctx, MethodTrashPaths, trashPathsParams{Paths: paths, DryRun: dryRun}, nil, &out)

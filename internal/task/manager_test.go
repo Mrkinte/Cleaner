@@ -58,3 +58,30 @@ func TestFinishedTasksCapped(t *testing.T) {
 		}
 	}
 }
+
+func TestCancelRunningTask(t *testing.T) {
+	m := NewManager()
+	started := make(chan struct{})
+	snap := m.Start("disk", func(ctx context.Context, _ func(int, string)) (any, error) {
+		close(started)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})
+	<-started
+
+	if !m.Cancel(snap.ID) {
+		t.Fatal("运行中的任务应可取消")
+	}
+	waitDone(t, m, snap.ID)
+
+	got, ok := m.Get(snap.ID)
+	if !ok {
+		t.Fatal("任务不应被立即清理")
+	}
+	if got.Status != Canceled {
+		t.Fatalf("Status = %s, want %s", got.Status, Canceled)
+	}
+	if m.Cancel(snap.ID) {
+		t.Fatal("已结束的任务不应可取消")
+	}
+}

@@ -11,5 +11,6 @@ distributor                = Mrkinte
 distributor_url            = https://github.com/Mrkinte/Cleaner
 desktop_uidir              = ui
 desktop_applaunchname      = cleaner.Application
+micro_app                  = true
 disable_authorization_path = true
 ctl_stop                   = true

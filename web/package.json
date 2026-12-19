@@ -7,10 +7,14 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "typecheck": "vue-tsc --noEmit"
+    "typecheck": "vue-tsc --noEmit",
+    "format": "prettier --write \"src/**/*.{ts,vue,css,md}\" index.html vite.config.ts",
+    "format:check": "prettier --check \"src/**/*.{ts,vue,css,md}\" index.html vite.config.ts"
   },
   "dependencies": {
+    "@trimjs/web-app": "^0.7.0",
     "@vicons/ionicons5": "^0.13.0",
+    "echarts": "^6.1.0",
     "markdown-it": "^15.0.3",
     "naive-ui": "^2.38.0",
     "pinia": "^2.1.7",

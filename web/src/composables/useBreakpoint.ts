@@ -1,6 +1,6 @@
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from "vue"
 
-const QUERY = '(max-width: 767px)'
+const QUERY = "(max-width: 767px)"
 
 // 移动端断点，< 768px 时切换为抽屉导航。
 export function useBreakpoint() {
@@ -14,11 +14,11 @@ export function useBreakpoint() {
   onMounted(() => {
     mql = window.matchMedia(QUERY)
     update()
-    mql.addEventListener('change', update)
+    mql.addEventListener("change", update)
   })
 
   onUnmounted(() => {
-    mql?.removeEventListener('change', update)
+    mql?.removeEventListener("change", update)
   })
 
   return isMobile

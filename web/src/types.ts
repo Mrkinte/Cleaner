@@ -1,4 +1,4 @@
-export type Risk = 'safe' | 'review' | 'forbidden'
+export type Risk = "safe" | "review" | "forbidden"
 
 export interface Item {
   path: string
@@ -51,7 +51,7 @@ export interface Stats {
   dockerBytes: number
 }
 
-export type DockerKind = 'container' | 'image' | 'volume'
+export type DockerKind = "container" | "image" | "volume"
 
 export interface DockerResource {
   kind: DockerKind
@@ -84,7 +84,7 @@ export interface Report {
   stats: Stats
 }
 
-export type TaskStatus = 'running' | 'done' | 'failed'
+export type TaskStatus = "running" | "done" | "failed" | "canceled"
 
 export interface TaskSnapshot {
   id: string
@@ -104,7 +104,12 @@ export interface SystemInfo {
   serviceUid: number
   serviceUser: string
   volumes: string[]
-  roots: Array<{ path: string; category: string; volume: string; scope: string }>
+  roots: Array<{
+    path: string
+    category: string
+    volume: string
+    scope: string
+  }>
   capabilities: Record<string, boolean>
 }
 
@@ -118,9 +123,10 @@ export interface RuntimeConfig {
   primaryColor: string
 }
 
-export type BatchStatus = 'active' | 'partial' | 'restored' | 'purged' | 'failed'
+export type BatchStatus =
+  "active" | "partial" | "restored" | "purged" | "failed"
 
-export type EntryStatus = 'pending' | 'moved' | 'restored' | 'purged' | 'failed'
+export type EntryStatus = "pending" | "moved" | "restored" | "purged" | "failed"
 
 export interface QuarantineEntry {
   id: string
@@ -171,13 +177,13 @@ export interface CleanupResult {
 }
 
 export type JunkKind =
-  | 'windows-thumb'
-  | 'windows-ini'
-  | 'macos-finder'
-  | 'macos-appledouble'
-  | 'macos-meta'
-  | 'macos-index'
-  | 'linux-meta'
+  | "windows-thumb"
+  | "windows-ini"
+  | "macos-finder"
+  | "macos-appledouble"
+  | "macos-meta"
+  | "macos-index"
+  | "linux-meta"
 
 export interface JunkEntry {
   path: string
@@ -216,4 +222,101 @@ export interface JunkDeleteResult {
   failedItems?: FailureInfo[]
   executed: boolean
   rejected: number
+}
+
+export interface DiskNode {
+  name: string
+  path: string
+  sizeBytes: number
+  itemCount: number
+  modTime: string
+  isDir: boolean
+  children?: DiskNode[]
+}
+
+export interface DiskReport {
+  id: string
+  startedAt: string
+  finishedAt: string
+  roots: DiskNode[]
+  totalBytes: number
+  totalCount: number
+  warnings: string[]
+}
+
+export interface DiskSnapshot {
+  id: number
+  root: string
+  status: string
+  startedAt: string
+  finishedAt: string
+  totalBytes: number
+  totalCount: number
+  warnings?: string[]
+  message?: string
+}
+
+export interface DiskOverview {
+  scanned: boolean
+  snapshot?: DiskSnapshot
+  report?: DiskReport
+  dbSizeBytes: number
+}
+
+export interface DiskStatus {
+  scanned: boolean
+  snapshot?: DiskSnapshot
+  dbSizeBytes: number
+}
+
+export type DiskSortKey = "size" | "items" | "time" | "name"
+
+export interface DiskChildrenQuery {
+  path: string
+  sort?: DiskSortKey
+  desc?: boolean
+  offset?: number
+  limit?: number
+}
+
+export interface DiskTypeStat {
+  category: string
+  sizeBytes: number
+  count: number
+}
+
+export interface DiskTypeReport {
+  path: string
+  totalBytes: number
+  totalCount: number
+  types: DiskTypeStat[]
+}
+
+export interface DiskTypeFilesQuery {
+  path: string
+  category: string
+  offset?: number
+  limit?: number
+}
+
+export interface DiskTypeFilesPage {
+  items: DiskNode[]
+  total: number
+}
+
+export interface DiskCategory {
+  key: string
+  name: string
+  exts: string[]
+  color: string
+}
+
+export interface DiskCategories {
+  categories: DiskCategory[]
+}
+
+export interface DiskChildrenPage {
+  parent: DiskNode
+  items: DiskNode[]
+  total: number
 }

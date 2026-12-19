@@ -5,9 +5,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/mrkinte/cleaner/internal/config"
+	"github.com/mrkinte/cleaner/internal/diskdb"
 	"github.com/mrkinte/cleaner/internal/fnos"
 	"github.com/mrkinte/cleaner/internal/model"
 	"github.com/mrkinte/cleaner/internal/platform"
@@ -23,7 +25,11 @@ type Service struct {
 
 	docker fnos.Docker
 	junk   fnos.Junk
+	disk   fnos.Disk
 	trash  fnos.Trash
+
+	diskDB *diskdb.DB
+	diskMu sync.Mutex
 }
 
 // NewService 装配本地特权服务。dataDir 下的 payload 目录存放隔离负载。
@@ -33,13 +39,27 @@ func NewService(dataDir string) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	diskDB, err := diskdb.Open(filepath.Join(dataDir, "disk.db"))
+	if err != nil {
+		return nil, err
+	}
 	return &Service{
 		layout: layout,
 		mover:  mover,
 		docker: fnos.Docker{Runner: platform.NewRunner()},
 		junk:   fnos.Junk{Layout: layout},
+		disk:   fnos.Disk{Layout: layout},
 		trash:  fnos.Trash{Layout: layout},
+		diskDB: diskDB,
 	}, nil
+}
+
+// Close 释放分析数据库等资源。
+func (s *Service) Close() error {
+	if s.diskDB == nil {
+		return nil
+	}
+	return s.diskDB.Close()
 }
 
 // managedRootPaths 返回所有允许执行清理的目录根。
@@ -158,6 +178,74 @@ func (s *Service) JunkScan(ctx context.Context, onProgress func(privsep.Progress
 
 func (s *Service) JunkDelete(_ context.Context, paths []string, dryRun bool) (fnos.JunkDeleteResult, error) {
 	return s.junk.Delete(paths, dryRun), nil
+}
+
+func (s *Service) DiskScan(ctx context.Context, root string, onProgress func(privsep.Progress)) (*model.DiskReport, error) {
+	s.diskMu.Lock()
+	defer s.diskMu.Unlock()
+
+	return s.diskDB.Scan(ctx, s.disk, root, func(percent int, message string) {
+		if onProgress != nil {
+			onProgress(privsep.Progress{Percent: percent, Message: message})
+		}
+	})
+}
+
+// DiskWindow 返回指定目录的下钻窗口。
+func (s *Service) DiskWindow(_ context.Context, path string, depth int) (model.DiskNode, error) {
+	if depth <= 0 {
+		depth = fnos.DiskWindowDepth
+	}
+	return s.diskDB.Window(path, depth)
+}
+
+// DiskOverview 返回最近一次完成扫描的概览与根节点窗口。
+func (s *Service) DiskOverview(_ context.Context) (model.DiskOverview, error) {
+	return s.diskDB.Overview(fnos.DiskWindowDepth)
+}
+
+// DiskStatus 返回空间分析持久化数据的简要状态。
+func (s *Service) DiskStatus(_ context.Context) (model.DiskStatus, error) {
+	return s.diskDB.Status()
+}
+
+// DiskChildren 分页查询目录子项。
+func (s *Service) DiskChildren(_ context.Context, query model.DiskChildrenQuery) (model.DiskChildrenPage, error) {
+	return s.diskDB.Children(query)
+}
+
+// DiskTypes 统计指定目录范围内各类型文件的体积与数量。
+func (s *Service) DiskTypes(_ context.Context, path string) (model.DiskTypeReport, error) {
+	return s.diskDB.Types(path)
+}
+
+// DiskTypeFiles 分页查询指定目录范围内某类型的文件。
+func (s *Service) DiskTypeFiles(_ context.Context, query model.DiskTypeFilesQuery) (model.DiskTypeFilesPage, error) {
+	return s.diskDB.TypeFiles(query)
+}
+
+// DiskCategories 返回文件类型分类规则。
+func (s *Service) DiskCategories(_ context.Context) (model.DiskCategories, error) {
+	return s.diskDB.Categories()
+}
+
+// DiskSaveCategories 保存文件类型分类规则并重算文件分类。
+func (s *Service) DiskSaveCategories(_ context.Context, categories []model.DiskCategory) (model.DiskCategories, error) {
+	return s.diskDB.SaveCategories(categories)
+}
+
+// DiskClear 清空空间分析持久化数据。
+func (s *Service) DiskClear(_ context.Context) error {
+	s.diskMu.Lock()
+	defer s.diskMu.Unlock()
+	return s.diskDB.Clear()
+}
+
+// DiskMoveToTrash 将指定目录或文件移至回收站。
+func (s *Service) DiskMoveToTrash(ctx context.Context, path string) (fnos.MoveToTrashResult, error) {
+	s.diskMu.Lock()
+	defer s.diskMu.Unlock()
+	return s.trash.MoveToTrash(ctx, path)
 }
 
 func (s *Service) TrashPurgePaths(ctx context.Context, paths []string, dryRun bool) (fnos.PurgeResult, error) {

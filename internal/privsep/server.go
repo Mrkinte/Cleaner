@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"syscall"
 
+	"github.com/mrkinte/cleaner/internal/model"
 	"github.com/mrkinte/cleaner/internal/quarantine"
 )
 
@@ -174,6 +175,78 @@ func (s *Server) dispatch(ctx context.Context, req Request, w *frameWriter) {
 		result, err := s.Engine.JunkDelete(ctx, params.Paths, params.DryRun)
 		w.result(result, err)
 
+	case MethodDiskScan:
+		var params diskScanParams
+		if !decodeParams(req.Params, &params, w) {
+			return
+		}
+		report, err := s.Engine.DiskScan(ctx, params.Root, w.progress)
+		w.result(report, err)
+
+	case MethodDiskWindow:
+		var params diskWindowParams
+		if !decodeParams(req.Params, &params, w) {
+			return
+		}
+		node, err := s.Engine.DiskWindow(ctx, params.Path, params.Depth)
+		w.result(node, err)
+
+	case MethodDiskOverview:
+		overview, err := s.Engine.DiskOverview(ctx)
+		w.result(overview, err)
+
+	case MethodDiskStatus:
+		status, err := s.Engine.DiskStatus(ctx)
+		w.result(status, err)
+
+	case MethodDiskChildren:
+		var query model.DiskChildrenQuery
+		if !decodeParams(req.Params, &query, w) {
+			return
+		}
+		page, err := s.Engine.DiskChildren(ctx, query)
+		w.result(page, err)
+
+	case MethodDiskTypes:
+		var params diskTypesParams
+		if !decodeParams(req.Params, &params, w) {
+			return
+		}
+		report, err := s.Engine.DiskTypes(ctx, params.Path)
+		w.result(report, err)
+
+	case MethodDiskTypeFiles:
+		var query model.DiskTypeFilesQuery
+		if !decodeParams(req.Params, &query, w) {
+			return
+		}
+		page, err := s.Engine.DiskTypeFiles(ctx, query)
+		w.result(page, err)
+
+	case MethodDiskCategories:
+		result, err := s.Engine.DiskCategories(ctx)
+		w.result(result, err)
+
+	case MethodDiskSaveCategory:
+		var payload model.DiskCategories
+		if !decodeParams(req.Params, &payload, w) {
+			return
+		}
+		result, err := s.Engine.DiskSaveCategories(ctx, payload.Categories)
+		w.result(result, err)
+
+	case MethodDiskClear:
+		err := s.Engine.DiskClear(ctx)
+		w.result(map[string]bool{"cleared": err == nil}, err)
+
+	case MethodDiskMoveToTrash:
+		var params diskMoveToTrashParams
+		if !decodeParams(req.Params, &params, w) {
+			return
+		}
+		result, err := s.Engine.DiskMoveToTrash(ctx, params.Path)
+		w.result(result, err)
+
 	case MethodTrashPaths:
 		var params trashPathsParams
 		if !decodeParams(req.Params, &params, w) {
@@ -287,7 +360,7 @@ func (w *frameWriter) result(value any, err error) {
 		if errors.Is(err, context.Canceled) {
 			return
 		}
-		w.fail(CodeInternal, err.Error())
+		w.fail(ErrorCode(err), err.Error())
 		return
 	}
 	raw, merr := json.Marshal(value)

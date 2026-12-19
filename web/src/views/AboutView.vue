@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
-import { api } from "@/api/client";
-import UpdateDialog from "@/components/UpdateDialog.vue";
+import { onMounted, ref } from "vue"
+import { api } from "@/api/client"
+import UpdateDialog from "@/components/UpdateDialog.vue"
 
-const version = ref("dev");
-const updateVisible = ref(false);
+const version = ref("dev")
+const updateVisible = ref(false)
 
 const junkGroups = [
   {
@@ -32,21 +32,26 @@ const junkGroups = [
     os: "Linux",
     items: [{ name: ".directory", usage: "文件夹显示配置" }],
   },
-];
+]
 
 onMounted(async () => {
   try {
-    const health = await api.health();
-    version.value = health.version ?? "dev";
+    const health = await api.health()
+    version.value = health.version ?? "dev"
   } catch {
-    version.value = "dev";
+    version.value = "dev"
   }
-});
+})
 </script>
 
 <template>
   <n-card :bordered="false" title="关于">
-    <n-descriptions :column="1" label-placement="left" bordered label-style="width: 160px">
+    <n-descriptions
+      :column="1"
+      label-placement="left"
+      bordered
+      label-style="width: 160px"
+    >
       <n-descriptions-item label="版本">
         <n-flex align="center" justify="space-between">
           <n-tag>{{ version }}</n-tag>
@@ -63,7 +68,12 @@ onMounted(async () => {
   </n-card>
 
   <n-card :bordered="false" title="支持的垃圾文件" style="margin-top: 16px">
-    <n-descriptions :column="1" label-placement="left" bordered label-style="width: 160px">
+    <n-descriptions
+      :column="1"
+      label-placement="left"
+      bordered
+      label-style="width: 160px"
+    >
       <n-descriptions-item
         v-for="group in junkGroups"
         :key="group.os"
@@ -84,8 +94,9 @@ onMounted(async () => {
       </n-descriptions-item>
       <n-descriptions-item label="说明">
         <n-text depth="3">
-          按上述精确文件名与前缀匹配，并校验文件头，同名但内容不符的文件会跳过。以 @
-          开头的应用目录，以及 $RECYCLE.BIN、System Volume Information、#snapshot、#recycle、.Trashes
+          按上述精确文件名与前缀匹配，并校验文件头，同名但内容不符的文件会跳过。以
+          @ 开头的应用目录，以及 $RECYCLE.BIN、System Volume
+          Information、#snapshot、#recycle、.Trashes
           等回收站与快照目录不会被扫描。
         </n-text>
       </n-descriptions-item>

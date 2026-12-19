@@ -1,26 +1,29 @@
 <script setup lang="ts">
-import { computed, h } from 'vue'
-import { NIcon } from 'naive-ui'
-import type { MenuOption } from 'naive-ui'
-import { MoonOutline, SunnyOutline } from '@vicons/ionicons5'
-import { useTheme } from '@/composables/useTheme'
+import { computed, h } from "vue"
+import { NIcon } from "naive-ui"
+import type { MenuOption } from "naive-ui"
+import { MoonOutline, SunnyOutline } from "@vicons/ionicons5"
+import { useTheme } from "@/composables/useTheme"
 
 const { mode, setMode } = useTheme()
 
 withDefaults(defineProps<{ iconOnly?: boolean }>(), { iconOnly: false })
 
-const dark = computed(() => mode.value === 'dark')
+const dark = computed(() => mode.value === "dark")
 
 const options = computed<MenuOption[]>(() => [
   {
-    key: 'theme',
-    label: dark.value ? '亮色模式' : '暗色模式',
-    icon: () => h(NIcon, null, { default: () => h(dark.value ? SunnyOutline : MoonOutline) }),
+    key: "theme",
+    label: dark.value ? "亮色模式" : "暗色模式",
+    icon: () =>
+      h(NIcon, null, {
+        default: () => h(dark.value ? SunnyOutline : MoonOutline),
+      }),
   },
 ])
 
 function toggle() {
-  setMode(dark.value ? 'light' : 'dark')
+  setMode(dark.value ? "light" : "dark")
 }
 </script>
 

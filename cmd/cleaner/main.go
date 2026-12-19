@@ -310,6 +310,7 @@ func runHelper(args []string) error {
 	if err != nil {
 		return err
 	}
+	defer service.Close()
 	allowedUID, err := privsep.LookupUID(*username)
 	if err != nil {
 		return fmt.Errorf("解析用户失败: %w", err)

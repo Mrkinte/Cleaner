@@ -59,6 +59,50 @@ func (*junkStubEngine) JunkScan(context.Context, func(privsep.Progress)) (*model
 	return &model.JunkReport{}, nil
 }
 
+func (*junkStubEngine) DiskScan(context.Context, string, func(privsep.Progress)) (*model.DiskReport, error) {
+	return &model.DiskReport{}, nil
+}
+
+func (*junkStubEngine) DiskWindow(context.Context, string, int) (model.DiskNode, error) {
+	return model.DiskNode{}, nil
+}
+
+func (*junkStubEngine) DiskOverview(context.Context) (model.DiskOverview, error) {
+	return model.DiskOverview{}, nil
+}
+
+func (*junkStubEngine) DiskStatus(context.Context) (model.DiskStatus, error) {
+	return model.DiskStatus{}, nil
+}
+
+func (*junkStubEngine) DiskChildren(context.Context, model.DiskChildrenQuery) (model.DiskChildrenPage, error) {
+	return model.DiskChildrenPage{}, nil
+}
+
+func (*junkStubEngine) DiskTypes(context.Context, string) (model.DiskTypeReport, error) {
+	return model.DiskTypeReport{}, nil
+}
+
+func (*junkStubEngine) DiskTypeFiles(context.Context, model.DiskTypeFilesQuery) (model.DiskTypeFilesPage, error) {
+	return model.DiskTypeFilesPage{}, nil
+}
+
+func (*junkStubEngine) DiskCategories(context.Context) (model.DiskCategories, error) {
+	return model.DiskCategories{}, nil
+}
+
+func (*junkStubEngine) DiskSaveCategories(context.Context, []model.DiskCategory) (model.DiskCategories, error) {
+	return model.DiskCategories{}, nil
+}
+
+func (*junkStubEngine) DiskClear(context.Context) error {
+	return nil
+}
+
+func (*junkStubEngine) DiskMoveToTrash(context.Context, string) (fnos.MoveToTrashResult, error) {
+	return fnos.MoveToTrashResult{}, nil
+}
+
 func (*junkStubEngine) TrashPurgePaths(context.Context, []string, bool) (fnos.PurgeResult, error) {
 	return fnos.PurgeResult{}, nil
 }

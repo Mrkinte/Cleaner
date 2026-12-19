@@ -3,6 +3,7 @@ package task
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"sync"
@@ -14,9 +15,10 @@ import (
 type Status string
 
 const (
-	Running Status = "running"
-	Done    Status = "done"
-	Failed  Status = "failed"
+	Running  Status = "running"
+	Done     Status = "done"
+	Failed   Status = "failed"
+	Canceled Status = "canceled"
 )
 
 const (
@@ -40,10 +42,11 @@ type Snapshot struct {
 }
 
 type entry struct {
-	mu   sync.RWMutex
-	snap Snapshot
-	subs map[int]chan Snapshot
-	seq  int
+	mu     sync.RWMutex
+	snap   Snapshot
+	subs   map[int]chan Snapshot
+	seq    int
+	cancel context.CancelFunc
 }
 
 func (e *entry) snapshot() Snapshot {
@@ -91,9 +94,11 @@ func NewManager() *Manager {
 // Start 启动一个后台任务。run 收到的 report 用于上报百分比与描述。
 func (m *Manager) Start(kind string, run func(ctx context.Context, report func(percent int, message string)) (any, error)) Snapshot {
 	id := fmt.Sprintf("%s-%d", kind, m.counter.Add(1))
+	ctx, cancel := context.WithCancel(context.Background())
 	e := &entry{
-		snap: Snapshot{ID: id, Kind: kind, Status: Running, StartedAt: time.Now()},
-		subs: make(map[int]chan Snapshot),
+		snap:   Snapshot{ID: id, Kind: kind, Status: Running, StartedAt: time.Now()},
+		subs:   make(map[int]chan Snapshot),
+		cancel: cancel,
 	}
 	m.mu.Lock()
 	m.tasks[id] = e
@@ -113,7 +118,7 @@ func (m *Manager) Start(kind string, run func(ctx context.Context, report func(p
 			}
 		}()
 
-		result, err := run(context.Background(), func(percent int, message string) {
+		result, err := run(ctx, func(percent int, message string) {
 			e.publish(func(s *Snapshot) {
 				s.Percent = percent
 				s.Message = message
@@ -123,18 +128,42 @@ func (m *Manager) Start(kind string, run func(ctx context.Context, report func(p
 		e.publish(func(s *Snapshot) {
 			s.FinishedAt = time.Now()
 			s.Percent = 100
-			if err != nil {
+			switch {
+			case err == nil:
+				s.Status = Done
+				s.Result = result
+			case errors.Is(err, context.Canceled):
+				s.Status = Canceled
+				s.Message = "已取消"
+			default:
 				s.Status = Failed
 				s.Error = err.Error()
-				return
 			}
-			s.Status = Done
-			s.Result = result
 		})
+		cancel()
 		m.finish(id)
 	}()
 
 	return e.snapshot()
+}
+
+// Cancel 取消正在运行的任务；任务不存在或已结束时返回 false。
+func (m *Manager) Cancel(id string) bool {
+	m.mu.RLock()
+	e, ok := m.tasks[id]
+	m.mu.RUnlock()
+	if !ok {
+		return false
+	}
+
+	e.mu.RLock()
+	running := e.snap.Status == Running
+	e.mu.RUnlock()
+	if !running || e.cancel == nil {
+		return false
+	}
+	e.cancel()
+	return true
 }
 
 // finish 淘汰超额的已完成任务，并为当前任务安排到期删除。
