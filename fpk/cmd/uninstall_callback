@@ -1,3 +1,13 @@
 #!/bin/bash
 
+# 卸载向导默认保留数据，仅用户明确选择删除时清理应用数据。
+if [ "${wizard_data_action:-keep}" = "delete" ]; then
+    if [ -n "${TRIM_PKGVAR}" ] && [ -d "${TRIM_PKGVAR}" ]; then
+        rm -rf -- "${TRIM_PKGVAR}"
+    fi
+    for dir in /.cleaner-quarantine /vol[0-9]*/.cleaner-quarantine; do
+        [ -d "${dir}" ] && rm -rf -- "${dir}"
+    done
+fi
+
 exit 0

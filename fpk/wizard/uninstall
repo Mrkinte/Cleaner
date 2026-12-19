@@ -1,0 +1,37 @@
+[
+  {
+    "stepTitle": "卸载选项",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "您即将卸载 Cleaner，请选择如何处理应用数据："
+      },
+      {
+        "type": "radio",
+        "field": "wizard_data_action",
+        "label": "数据处理方式",
+        "initValue": "keep",
+        "options": [
+          {
+            "label": "保留数据（推荐）- 重新安装后可恢复配置、扫描报告和分析数据",
+            "value": "keep"
+          },
+          {
+            "label": "删除数据 - 删除数据库、配置、扫描报告、隔离区数据和日志，不可恢复",
+            "value": "delete"
+          }
+        ],
+        "rules": [
+          {
+            "required": true,
+            "message": "请选择数据处理方式"
+          }
+        ]
+      },
+      {
+        "type": "tips",
+        "helpText": "<strong>警告：</strong> 选择删除数据后，应用数据库、配置、扫描报告、隔离区和日志将被永久删除，无法恢复。"
+      }
+    ]
+  }
+]
