@@ -672,7 +672,12 @@ onBeforeUnmount(() => {
         <div class="disk-view__pane">
           <n-flex
             align="center"
-            style="padding: 0 8px; width: 100%; box-sizing: border-box; height: 40px"
+            style="
+              padding: 0 8px;
+              width: 100%;
+              box-sizing: border-box;
+              height: 40px;
+            "
             :wrap="false"
             :size="8"
           >
