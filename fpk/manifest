@@ -1,7 +1,7 @@
 appname                    = cleaner
 version                    = 1.0.0
 display_name               = Cleaner - 清理工具
-desc                       = <p>专为飞牛开发的文件清理工具，支持清理卸载残留、清理Windows缩略图文件、清理MacOS访达配置文件、定期清理回收站等。</p>
+desc                       = <p>Cleaner是一款专为飞牛开发的文件清理工具，方便广大飞牛玩家高效、便捷的清理无效文件。</p></br><p><strong>功能特性</strong></p><p>卸载残留：清理飞牛app卸载时残留的配置文件、元数据等。</p><p>垃圾文件：清理Thumbs.db、desktop.ini、.DS_Store等其它系统遗留的缓存、配置文件。</p><p>空间分析：按目录或文件类型，以图表形式展示磁盘占用情况。</p><p>定向清理：按父目录、通配符、大小与日期范围等条件筛选文件或目录，批量移至回收站。</p>
 platform                   = x86
 os_min_version             = 1.1.3100
 source                     = thirdparty
