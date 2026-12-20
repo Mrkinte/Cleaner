@@ -1,6 +1,6 @@
 appname                    = cleaner
 version                    = 1.0.0
-display_name               = Cleaner
+display_name               = Cleaner - 清理工具
 desc                       = <p>专为飞牛开发的文件清理工具，支持清理卸载残留、清理Windows缩略图文件、清理MacOS访达配置文件、定期清理回收站等。</p>
 platform                   = x86
 os_min_version             = 1.1.3100
