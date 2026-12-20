@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, watch } from "vue"
+import { computed, reactive, watch } from "vue"
 import { storeToRefs } from "pinia"
 import { useDialog, useMessage } from "naive-ui"
 import {
   CheckmarkCircleOutline,
   CubeOutline,
   FlashOutline,
-  RefreshOutline,
+  TrashOutline,
 } from "@vicons/ionicons5"
 import { api } from "@/api/client"
 import { useScanStore } from "@/stores/scan"
@@ -133,12 +133,6 @@ function prune() {
     },
   })
 }
-
-onMounted(() => {
-  if (!report.value && !running.value) {
-    void store.start()
-  }
-})
 </script>
 
 <template>
@@ -159,15 +153,15 @@ onMounted(() => {
             @click="prune"
           >
             <template #icon>
-              <n-icon :component="FlashOutline" />
+              <n-icon :component="TrashOutline" />
             </template>
             删除所选
           </n-button>
           <n-button size="large" :loading="running" @click="store.start()">
             <template #icon>
-              <n-icon :component="RefreshOutline" />
+              <n-icon :component="FlashOutline" />
             </template>
-            重新扫描
+            开始扫描
           </n-button>
         </n-flex>
       </n-flex>

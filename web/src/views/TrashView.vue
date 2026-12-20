@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue"
+import { computed, ref, watch } from "vue"
 import { storeToRefs } from "pinia"
 import { useDialog, useMessage } from "naive-ui"
 import type { DataTableColumns, DataTableRowKey } from "naive-ui"
 import {
   FlashOutline,
   TrashOutline,
-  RefreshOutline,
   CheckmarkCircleOutline,
 } from "@vicons/ionicons5"
 import { api } from "@/api/client"
@@ -87,12 +86,6 @@ function selectedPaths(keys: DataTableRowKey[]) {
   return result
 }
 
-onMounted(() => {
-  if (!report.value && !running.value) {
-    void store.start()
-  }
-})
-
 function removeSelected() {
   const paths = selectedPaths(checked.value)
   if (paths.length === 0) return
@@ -142,15 +135,15 @@ function removeSelected() {
             @click="removeSelected"
           >
             <template #icon>
-              <n-icon :component="FlashOutline" />
+              <n-icon :component="TrashOutline" />
             </template>
             删除所选
           </n-button>
           <n-button size="large" :loading="running" @click="store.start()">
             <template #icon>
-              <n-icon :component="RefreshOutline" />
+              <n-icon :component="FlashOutline" />
             </template>
-            重新扫描
+            开始扫描
           </n-button>
         </n-flex>
       </n-flex>
@@ -201,7 +194,7 @@ function removeSelected() {
       />
       <n-empty
         v-else
-        :description="running ? '扫描中' : '回收站为空'"
+        :description="running ? '扫描中' : report ? '回收站为空' : '尚未扫描'"
         style="margin: 64px 0"
       >
         <template #icon>

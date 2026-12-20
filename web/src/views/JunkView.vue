@@ -5,7 +5,7 @@ import {
   CheckmarkCircleOutline,
   FileTrayOutline,
   FlashOutline,
-  RefreshOutline,
+  TrashOutline,
 } from "@vicons/ionicons5"
 import { api, subscribeScan } from "@/api/client"
 import { formatBytes } from "@/utils/format"
@@ -187,7 +187,7 @@ onMounted(async () => {
   try {
     applyReport(await api.junkReport())
   } catch {
-    await start()
+    report.value = null
   }
 })
 </script>
@@ -210,15 +210,15 @@ onMounted(async () => {
             @click="removeSelected"
           >
             <template #icon>
-              <n-icon :component="FlashOutline" />
+              <n-icon :component="TrashOutline" />
             </template>
             删除所选
           </n-button>
           <n-button size="large" :loading="running" @click="start()">
             <template #icon>
-              <n-icon :component="RefreshOutline" />
+              <n-icon :component="FlashOutline" />
             </template>
-            重新扫描
+            开始扫描
           </n-button>
         </n-flex>
       </n-flex>

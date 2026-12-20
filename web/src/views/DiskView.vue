@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import {
   ArrowUpOutline,
-  RefreshOutline,
+  FlashOutline,
   SettingsOutline,
   StopOutline,
 } from "@vicons/ionicons5"
@@ -576,14 +576,12 @@ async function init() {
     const overview = await api.diskOverview()
     if (overview.scanned && overview.report) {
       applyReport(overview.report)
-      return
     }
   } catch {
-    // 概览读取失败时继续尝试扫描。
+    // 读取失败时保持未扫描状态，等待用户手动发起扫描。
   } finally {
     loadingOverview.value = false
   }
-  void start("", false)
 }
 
 onMounted(() => {
@@ -618,9 +616,9 @@ onBeforeUnmount(() => {
         </n-text>
         <n-button :loading="running" size="large" @click="refresh">
           <template #icon>
-            <n-icon :component="RefreshOutline" />
+            <n-icon :component="FlashOutline" />
           </template>
-          重新扫描
+          开始扫描
         </n-button>
         <n-button v-if="running" size="large" @click="cancel">
           <template #icon>

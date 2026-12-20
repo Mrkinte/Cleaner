@@ -5,6 +5,7 @@ import {
   ArchiveOutline,
   InformationCircleOutline,
   RefreshOutline,
+  TrashOutline,
 } from "@vicons/ionicons5"
 import { api } from "@/api/client"
 import FailureDialog from "@/components/FailureDialog.vue"
@@ -152,6 +153,9 @@ onMounted(load)
               size="large"
               :disabled="finishedCount === 0 || loading"
             >
+              <template #icon>
+                <n-icon :component="TrashOutline" />
+              </template>
               删除所有记录
             </n-button>
           </template>

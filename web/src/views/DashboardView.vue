@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from "vue"
+import { computed, reactive, ref, watch } from "vue"
 import { storeToRefs } from "pinia"
 import { useDialog, useMessage } from "naive-ui"
 import {
   CheckmarkCircleOutline,
   FlashOutline,
-  RefreshOutline,
+  TrashOutline,
 } from "@vicons/ionicons5"
 import { api } from "@/api/client"
 import FailureDialog from "@/components/FailureDialog.vue"
@@ -115,12 +115,6 @@ function clean() {
     },
   })
 }
-
-onMounted(() => {
-  if (!report.value && !running.value) {
-    void store.start()
-  }
-})
 </script>
 
 <template>
@@ -141,15 +135,15 @@ onMounted(() => {
             @click="clean"
           >
             <template #icon>
-              <n-icon :component="FlashOutline" />
+              <n-icon :component="TrashOutline" />
             </template>
             删除所选
           </n-button>
           <n-button size="large" :loading="running" @click="store.start()">
             <template #icon>
-              <n-icon :component="RefreshOutline" />
+              <n-icon :component="FlashOutline" />
             </template>
-            重新扫描
+            开始扫描
           </n-button>
         </n-flex>
       </n-flex>
