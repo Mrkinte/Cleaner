@@ -3,9 +3,13 @@ package privsep
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/mrkinte/cleaner/internal/fnos"
 	"github.com/mrkinte/cleaner/internal/quarantine"
 )
 
@@ -71,6 +75,44 @@ func TestClientServerRoundTrip(t *testing.T) {
 	}
 	if len(streamed) != 1 || streamed[0].Status != quarantine.EntryMoved {
 		t.Fatalf("逐条回传不符合预期: %+v", streamed)
+	}
+}
+
+type trashStubEngine struct {
+	Engine
+	trash fnos.Trash
+}
+
+func (s trashStubEngine) TrashPurgePaths(ctx context.Context, paths []string, dryRun bool) (fnos.PurgeResult, error) {
+	time.Sleep(20 * time.Millisecond)
+	return s.trash.PurgePaths(ctx, paths, dryRun)
+}
+
+func TestClientRequestAtDecodeBufferBoundary(t *testing.T) {
+	vol := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(vol, "1000", ".@#local", "trash", "share"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	socket := filepath.Join(t.TempDir(), "helper.sock")
+	listener, err := Listen(socket, "")
+	if err != nil {
+		t.Fatalf("创建 socket 失败: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	engine := trashStubEngine{trash: fnos.Trash{Layout: fnos.Layout{Volumes: []string{vol}}}}
+	go func() { _ = (&Server{Engine: engine}).Serve(ctx, listener) }()
+
+	// 请求 JSON 恰为 512 字节时，末尾换行残留在 socket 中
+	path := "/" + strings.Repeat("a", 442)
+	client := NewClient(socket)
+	result, err := client.TrashPurgePaths(ctx, []string{path}, false)
+	if err != nil {
+		t.Fatalf("边界长度请求失败: %v", err)
+	}
+	if result.Failed != 1 {
+		t.Fatalf("不在回收站内的路径应记为失败: %+v", result)
 	}
 }
 

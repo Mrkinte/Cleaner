@@ -112,10 +112,15 @@ func (s *Server) handleConn(conn net.Conn) {
 	}
 
 	// 先读完请求再监听对端关闭，避免与 JSON 解码器同时读取连接。
+	// 解码器可能残留请求尾部字节，仅在读取出错时取消上下文。
 	go func() {
 		var probe [1]byte
-		_, _ = conn.Read(probe[:])
-		cancel()
+		for {
+			if _, err := conn.Read(probe[:]); err != nil {
+				cancel()
+				return
+			}
+		}
 	}()
 
 	s.dispatch(ctx, req, &frameWriter{enc: json.NewEncoder(conn)})
