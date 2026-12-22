@@ -29,6 +29,7 @@ type Image struct {
 	Repository string `json:"repository"`
 	Tag        string `json:"tag"`
 	Size       string `json:"size"`
+	Digest     string `json:"digest"`
 }
 
 // Volume 是数据卷的最小描述。
@@ -73,7 +74,7 @@ func (d Docker) Inspect(ctx context.Context) (Snapshot, error) {
 	}
 
 	out, err = d.Runner.Run(ctx, "docker", "images", "--format",
-		"{{.ID}}\t{{.Repository}}\t{{.Tag}}\t{{.Size}}")
+		"{{.ID}}\t{{.Repository}}\t{{.Tag}}\t{{.Size}}\t{{.Digest}}")
 	if err != nil {
 		return snap, err
 	}
@@ -91,6 +92,9 @@ func (d Docker) Inspect(ctx context.Context) (Snapshot, error) {
 		}
 		if len(f) > 3 {
 			img.Size = f[3]
+		}
+		if len(f) > 4 {
+			img.Digest = f[4]
 		}
 		snap.Images = append(snap.Images, img)
 	}
