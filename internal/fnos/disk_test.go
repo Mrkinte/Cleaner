@@ -67,6 +67,35 @@ func TestWalkAggregates(t *testing.T) {
 	}
 }
 
+func TestWalkSkipsSnapshotDir(t *testing.T) {
+	vol := buildDiskTree(t)
+	writeBytes(t, filepath.Join(vol, "@snapshot", "1000", "2026.12.25-15.51.19", "b"), "big", make([]byte, 1000))
+	writeBytes(t, filepath.Join(vol, "a", "@snapshot"), "f3", make([]byte, 20))
+	disk := Disk{Layout: Layout{Volumes: []string{vol}}}
+	sink := newCaptureSink()
+
+	res, err := disk.Walk(context.Background(), "", nil, sink)
+	if err != nil {
+		t.Fatalf("Walk 失败: %v", err)
+	}
+	root := res.Roots[0]
+	if root.SizeBytes != 1170 {
+		t.Fatalf("SizeBytes = %d, want 1170", root.SizeBytes)
+	}
+	if root.ItemCount != 9 {
+		t.Fatalf("ItemCount = %d, want 9", root.ItemCount)
+	}
+	if _, ok := sink.entries[filepath.Join(vol, "@snapshot")]; ok {
+		t.Fatal("存储空间根下的快照目录不应出现在结果中")
+	}
+	if _, ok := sink.entries[filepath.Join(vol, "a", "@snapshot", "f3")]; !ok {
+		t.Fatal("非存储空间根下的同名目录不应被跳过")
+	}
+	if len(res.Warnings) != 0 {
+		t.Fatalf("不应有告警: %v", res.Warnings)
+	}
+}
+
 func TestWalkSubdirectoryRoot(t *testing.T) {
 	vol := buildDiskTree(t)
 	disk := Disk{Layout: Layout{Volumes: []string{vol}}}

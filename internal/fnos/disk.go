@@ -22,6 +22,12 @@ const (
 	maxDiskWarnings = 100
 )
 
+// 存储空间根下的快照目录，内容与线上数据共享 extent，不参与体积统计。
+var snapshotDirNames = map[string]struct{}{
+	"@snapshot": {},
+	"#snapshot": {},
+}
+
 // Disk 聚合存储空间的目录体积。
 type Disk struct {
 	Layout Layout
@@ -111,7 +117,7 @@ func (d Disk) Walk(ctx context.Context, root string, progress func(percent int, 
 		return WalkResult{}, err
 	}
 
-	walker := &diskWalker{ctx: ctx, mounts: mountPointSet(), warnings: []string{}}
+	walker := &diskWalker{ctx: ctx, mounts: mountPointSet(), volumes: volumeSet(d.Layout.Volumes), warnings: []string{}}
 	result := WalkResult{Roots: make([]DiskEntry, 0, len(roots)), Warnings: []string{}}
 
 	progress(3, "准备扫描存储空间")
@@ -154,11 +160,20 @@ func (d Disk) Walk(ctx context.Context, root string, progress func(percent int, 
 }
 
 type diskWalker struct {
-	ctx    context.Context
-	mounts map[string]struct{}
+	ctx     context.Context
+	mounts  map[string]struct{}
+	volumes map[string]struct{}
 
 	warnMu   sync.Mutex
 	warnings []string
+}
+
+func volumeSet(volumes []string) map[string]struct{} {
+	set := make(map[string]struct{}, len(volumes))
+	for _, vol := range volumes {
+		set[filepath.Clean(vol)] = struct{}{}
+	}
+	return set
 }
 
 func (w *diskWalker) walkDir(entry DiskEntry, onChild func(done, total int), sink DiskSink) (DiskEntry, error) {
@@ -193,7 +208,7 @@ func (w *diskWalker) walkDir(entry DiskEntry, onChild func(done, total int), sin
 			continue
 		}
 		if child.IsDir {
-			if w.isMount(child.Path) {
+			if w.isMount(child.Path) || w.isSnapshotDir(entry.Path, child.Name) {
 				done++
 				if onChild != nil {
 					onChild(done, total)
@@ -260,6 +275,14 @@ func (w *diskWalker) isMount(path string) bool {
 		return false
 	}
 	_, ok := w.mounts[path]
+	return ok
+}
+
+func (w *diskWalker) isSnapshotDir(parent, name string) bool {
+	if _, ok := w.volumes[parent]; !ok {
+		return false
+	}
+	_, ok := snapshotDirNames[strings.ToLower(name)]
 	return ok
 }
 
