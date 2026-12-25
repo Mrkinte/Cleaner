@@ -2,9 +2,28 @@
 import { onMounted, ref } from "vue"
 import { api } from "@/api/client"
 import UpdateDialog from "@/components/UpdateDialog.vue"
+import type { BugItem } from "@/types"
+
+const REPO_URL = "https://github.com/Mrkinte/Cleaner"
+const ISSUES_URL = `${REPO_URL}/issues`
+
+type BugDisplayStatus = "planned" | "fixing" | "pending" | "fixed"
+
+const bugStatusMeta: Record<
+  BugDisplayStatus,
+  { label: string; type: "warning" | "info" | "default" | "success" }
+> = {
+  planned: { label: "待修复", type: "warning" },
+  fixing: { label: "修复中", type: "info" },
+  pending: { label: "待发布", type: "default" },
+  fixed: { label: "已修复", type: "success" },
+}
 
 const version = ref("dev")
 const updateVisible = ref(false)
+const bugs = ref<BugItem[]>([])
+const bugsAvailable = ref(false)
+const bugsLoading = ref(true)
 
 const junkGroups = [
   {
@@ -34,13 +53,65 @@ const junkGroups = [
   },
 ]
 
-onMounted(async () => {
-  try {
-    const health = await api.health()
-    version.value = health.version ?? "dev"
-  } catch {
-    version.value = "dev"
+function parseVersion(value: string): number[] | null {
+  const core = value.trim().replace(/^[vV]/, "").split(/[-+]/)[0]
+  if (!core) return null
+  const parts = core.split(".")
+  if (parts.length > 4) return null
+  const nums: number[] = []
+  for (const part of parts) {
+    if (!/^\d+$/.test(part)) return null
+    nums.push(Number(part))
   }
+  while (nums.length < 3) nums.push(0)
+  return nums
+}
+
+function compareVersions(left: string, right: string): number | null {
+  const a = parseVersion(left)
+  const b = parseVersion(right)
+  if (!a || !b) return null
+  const length = Math.max(a.length, b.length)
+  for (let i = 0; i < length; i++) {
+    const diff = (a[i] ?? 0) - (b[i] ?? 0)
+    if (diff !== 0) return diff
+  }
+  return 0
+}
+
+function displayStatus(bug: BugItem): BugDisplayStatus {
+  if (bug.status === "fixed") return "fixed"
+  if (bug.status === "pending" && bug.fixedIn) {
+    const cmp = compareVersions(version.value, bug.fixedIn)
+    if (cmp !== null && cmp >= 0) return "fixed"
+  }
+  return bug.status
+}
+
+function issueURL(issue: number) {
+  return `${REPO_URL}/issues/${issue}`
+}
+
+function openIssues() {
+  window.open(ISSUES_URL, "_blank", "noopener,noreferrer")
+}
+
+onMounted(async () => {
+  const [healthResult, bugsResult] = await Promise.allSettled([
+    api.health(),
+    api.bugs(),
+  ])
+  if (healthResult.status === "fulfilled") {
+    version.value = healthResult.value.version ?? "dev"
+  }
+  if (bugsResult.status === "fulfilled" && bugsResult.value.available) {
+    bugs.value = bugsResult.value.items
+    bugsAvailable.value = true
+  } else {
+    bugs.value = []
+    bugsAvailable.value = false
+  }
+  bugsLoading.value = false
 })
 </script>
 
@@ -65,6 +136,42 @@ onMounted(async () => {
         </n-a>
       </n-descriptions-item>
     </n-descriptions>
+  </n-card>
+
+  <n-card :bordered="false" title="BUG 反馈" style="margin-top: 16px">
+    <template #header-extra>
+      <n-button @click="openIssues" style="margin-right: 16px"
+        >反馈问题</n-button
+      >
+    </template>
+    <n-list v-if="bugs.length" hoverable>
+      <n-list-item v-for="bug in bugs" :key="bug.id || bug.title">
+        <n-flex align="center" :wrap="true" :size="8">
+          <n-a v-if="bug.issue" :href="issueURL(bug.issue)" target="_blank">
+            {{ bug.title }}
+          </n-a>
+          <n-text v-else>{{ bug.title }}</n-text>
+          <n-tag
+            size="small"
+            :bordered="false"
+            :type="bugStatusMeta[displayStatus(bug)].type"
+          >
+            {{ bugStatusMeta[displayStatus(bug)].label }}
+          </n-tag>
+        </n-flex>
+      </n-list-item>
+    </n-list>
+    <n-empty
+      v-else
+      :description="
+        bugsLoading
+          ? '加载中'
+          : bugsAvailable
+            ? '暂无已排期的 BUG'
+            : '暂时无法获取排期列表'
+      "
+      style="margin: 32px 0"
+    />
   </n-card>
 
   <n-card :bordered="false" title="支持的垃圾文件" style="margin-top: 16px">

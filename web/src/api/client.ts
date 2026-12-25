@@ -1,5 +1,6 @@
 import type {
   Batch,
+  BugReport,
   CleanupResult,
   DiskCategories,
   DiskCategory,
@@ -60,6 +61,7 @@ export const api = {
     request<{ status: string; version: string; time: string }>("/health"),
   checkUpdate: (refresh = false) =>
     request<UpdateInfo>(`/update/check${refresh ? "?refresh=true" : ""}`),
+  bugs: () => request<BugReport>("/bugs"),
   system: () => request<SystemInfo>("/system"),
   config: () => request<RuntimeConfig>("/config"),
   updateConfig: (cfg: RuntimeConfig) =>

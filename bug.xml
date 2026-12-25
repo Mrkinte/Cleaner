@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!-- 状态取值：planned 待修复 / fixing 修复中 / pending 待发布 / fixed 已修复 -->
-<bugs>
-  <bug id="snapshot-duplicate" status="pending" fixedIn="1.3.3">
-    <title>文件快照导致空间分析重复统计</title>
-  </bug>
-</bugs>

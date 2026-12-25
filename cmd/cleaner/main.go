@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/mrkinte/cleaner/internal/app"
+	"github.com/mrkinte/cleaner/internal/buglist"
 	"github.com/mrkinte/cleaner/internal/config"
 	"github.com/mrkinte/cleaner/internal/fnos"
 	"github.com/mrkinte/cleaner/internal/httpapi"
@@ -198,6 +199,7 @@ func runServe(args []string) error {
 		Quarantine:  app.NewManagedQuarantine(holder, engine),
 		Version:     version,
 		Update:      update.New(version),
+		Bugs:        buglist.New(),
 		BasePath:    *basePath,
 		GatewayAuth: *gateway,
 	}

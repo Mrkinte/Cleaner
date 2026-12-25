@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mrkinte/cleaner/internal/buglist"
 	"github.com/mrkinte/cleaner/internal/config"
 	"github.com/mrkinte/cleaner/internal/fnos"
 	"github.com/mrkinte/cleaner/internal/model"
@@ -44,6 +45,7 @@ type Server struct {
 	Assets      fs.FS
 	Quarantine  *quarantine.Manager
 	Update      *update.Service
+	Bugs        *buglist.Service
 	Version     string
 	BasePath    string
 	GatewayAuth bool
@@ -65,6 +67,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", s.handleHealth)
 	mux.HandleFunc("GET /api/update/check", s.handleUpdateCheck)
+	mux.HandleFunc("GET /api/bugs", s.handleBugs)
 	mux.HandleFunc("GET /api/system", s.handleSystem)
 	mux.HandleFunc("GET /api/config", s.handleConfig)
 	mux.HandleFunc("PUT /api/config", s.handleConfigUpdate)
@@ -200,6 +203,15 @@ func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+// handleBugs 返回 GitHub 仓库中的已排期问题清单。
+func (s *Server) handleBugs(w http.ResponseWriter, r *http.Request) {
+	if s.Bugs == nil {
+		writeError(w, http.StatusServiceUnavailable, "BUG 列表不可用")
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Bugs.List(r.Context()))
 }
 
 // systemResponse 在特权执行器环境信息上补充 Web 进程自身的运行身份。

@@ -32,6 +32,22 @@ export interface UpdateInfo {
   checkedAt: string
 }
 
+export type BugStatus = "planned" | "fixing" | "pending" | "fixed"
+
+export interface BugItem {
+  id: string
+  title: string
+  status: BugStatus
+  fixedIn?: string
+  issue?: number
+}
+
+export interface BugReport {
+  items: BugItem[]
+  available: boolean
+  stale: boolean
+}
+
 export interface TrashEntry {
   path: string
   volume: string
