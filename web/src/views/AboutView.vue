@@ -176,7 +176,7 @@ onMounted(async () => {
 
   <n-card
     :bordered="false"
-    title="支持的跨系统遗留文件"
+    title="支持的跨系统残留文件"
     style="margin-top: 16px"
   >
     <n-descriptions

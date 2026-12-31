@@ -149,7 +149,7 @@ function removeSelected() {
   const requested = new Set(paths)
   dialog.warning({
     title: "确认删除",
-    content: `将直接删除 ${paths.length} 项跨系统遗留文件（约 ${formatBytes(selectedBytes.value)}），删除后无法恢复。`,
+    content: `将直接删除 ${paths.length} 项跨系统残留文件（约 ${formatBytes(selectedBytes.value)}），删除后无法恢复。`,
     positiveText: "直接删除",
     negativeText: "取消",
     positiveButtonProps: { type: "error" },
@@ -197,7 +197,7 @@ onMounted(async () => {
     <n-flex vertical :size="12">
       <n-flex justify="space-between">
         <n-flex align="center" :size="64">
-          <n-statistic label="跨系统遗留" :value="entries.length" />
+          <n-statistic label="跨系统残留" :value="entries.length" />
           <n-statistic label="选中大小" :value="formatBytes(selectedBytes)" />
         </n-flex>
 
@@ -354,7 +354,7 @@ onMounted(async () => {
 
       <n-empty
         v-if="!running && entries.length === 0"
-        description="没有发现跨系统遗留文件"
+        description="没有发现跨系统残留文件"
         style="margin: 64px 0"
       >
         <template #icon>

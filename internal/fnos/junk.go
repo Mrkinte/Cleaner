@@ -350,7 +350,7 @@ func (j Junk) Delete(paths []string, dryRun bool) JunkDeleteResult {
 		}
 		kind, matched := MatchJunk(filepath.Base(clean), info.IsDir())
 		if !matched || !verifyJunk(clean, kind, info.IsDir()) {
-			result.fail(clean, "名称或内容与跨系统遗留规则不符")
+			result.fail(clean, "名称或内容与跨系统残留规则不符")
 			continue
 		}
 
