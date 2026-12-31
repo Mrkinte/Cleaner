@@ -35,6 +35,7 @@ type Scanner struct {
 	Docker      fnos.Docker
 	Systemd     fnos.Systemd
 	Trash       fnos.Trash
+	Accounts    fnos.Accounts
 	Whitelist   func() map[string]struct{}
 	SizeWorkers int
 }
@@ -76,6 +77,7 @@ func (s *Scanner) Run(ctx context.Context, report Reporter) (*model.Report, erro
 		Volumes:   s.Layout.Volumes,
 		Installed: []model.InstalledApp{},
 		Items:     []model.Item{},
+		Users:     []model.AppUser{},
 		Docker:    []model.DockerResource{},
 		Trash:     []model.TrashEntry{},
 		Warnings:  []string{},
@@ -192,6 +194,12 @@ func (s *Scanner) Run(ctx context.Context, report Reporter) (*model.Report, erro
 		rep.Trash = append(rep.Trash, s.Trash.Entries(b, true)...)
 	}
 
+	// 7. 残留应用用户。
+	report(Progress{Stage: "users", Percent: 92, Message: "检查残留应用用户"})
+	users, userWarnings := s.collectAppUsers(ctx, apps, authorityOK, installed, items)
+	rep.Users = users
+	rep.Warnings = append(rep.Warnings, userWarnings...)
+
 	sort.SliceStable(items, func(i, j int) bool {
 		if items[i].Risk != items[j].Risk {
 			return riskOrder(items[i].Risk) < riskOrder(items[j].Risk)
@@ -283,6 +291,79 @@ func has(set map[string]struct{}, key string) bool {
 	}
 	_, ok := set[key]
 	return ok
+}
+
+// collectAppUsers 合并用户证据与残留目录归属，生成应用用户条目。
+func (s *Scanner) collectAppUsers(
+	ctx context.Context,
+	apps []model.InstalledApp,
+	authorityOK bool,
+	installed map[string]struct{},
+	items []model.Item,
+) ([]model.AppUser, []string) {
+	evidences, warnings := s.Accounts.Collect(ctx, apps)
+	if len(evidences) == 0 {
+		return []model.AppUser{}, warnings
+	}
+
+	owners := make(map[string][]model.Item)
+	for _, item := range items {
+		if item.Owner == "" {
+			continue
+		}
+		owners[item.Owner] = append(owners[item.Owner], item)
+	}
+	whitelist := s.whitelist()
+
+	users := make([]model.AppUser, 0, len(evidences))
+	for _, ev := range evidences {
+		for _, item := range owners[ev.Username] {
+			ev.OwnedPaths = append(ev.OwnedPaths, item.Path)
+			if ev.AppName == "" {
+				ev.AppName = item.AppName
+			}
+			if has(whitelist, item.AppName) {
+				ev.Whitelisted = true
+			}
+		}
+		if has(whitelist, ev.Username) {
+			ev.Whitelisted = true
+		}
+		if has(installed, ev.Username) {
+			ev.Protected = true
+		}
+
+		var risk model.Risk
+		var reasons []string
+		if !authorityOK {
+			risk = model.RiskForbidden
+			reasons = []string{"权威清单不可用，禁止自动判定"}
+		} else {
+			risk, reasons = ClassifyAppUser(ev)
+		}
+		if ev.Groups == nil {
+			ev.Groups = []string{}
+		}
+		users = append(users, model.AppUser{
+			Username:  ev.Username,
+			UID:       ev.UID,
+			Groups:    ev.Groups,
+			Groupname: ev.Groupname,
+			Home:      ev.Home,
+			Shell:     ev.Shell,
+			AppName:   ev.AppName,
+			Risk:      risk,
+			Reasons:   reasons,
+		})
+	}
+
+	sort.SliceStable(users, func(i, j int) bool {
+		if users[i].Risk != users[j].Risk {
+			return riskOrder(users[i].Risk) < riskOrder(users[j].Risk)
+		}
+		return users[i].Username < users[j].Username
+	})
+	return users, warnings
 }
 
 func riskOrder(r model.Risk) int {

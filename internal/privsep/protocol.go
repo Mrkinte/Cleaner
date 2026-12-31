@@ -16,6 +16,7 @@ const (
 	MethodScan             = "scan.run"
 	MethodJunkScan         = "junk.scan"
 	MethodJunkDelete       = "junk.delete"
+	MethodUsersDelete      = "users.delete"
 	MethodDiskScan         = "disk.scan"
 	MethodDiskWindow       = "disk.window"
 	MethodDiskOverview     = "disk.overview"
@@ -79,6 +80,11 @@ type scanParams struct {
 type junkDeleteParams struct {
 	Paths  []string `json:"paths"`
 	DryRun bool     `json:"dryRun"`
+}
+
+type usersDeleteParams struct {
+	Usernames []string `json:"usernames"`
+	Whitelist []string `json:"whitelist,omitempty"`
 }
 
 type diskScanParams struct {

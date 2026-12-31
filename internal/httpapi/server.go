@@ -83,6 +83,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/junk/scan", s.handleJunkScan)
 	mux.HandleFunc("GET /api/junk", s.handleJunkGet)
 	mux.HandleFunc("POST /api/junk/delete", s.handleJunkDelete)
+	mux.HandleFunc("POST /api/users/delete", s.handleUsersDelete)
 	mux.HandleFunc("POST /api/disk/scan", s.handleDiskScan)
 	mux.HandleFunc("POST /api/disk/scan/{id}/cancel", s.handleDiskCancel)
 	mux.HandleFunc("GET /api/disk/window", s.handleDiskWindow)
@@ -606,6 +607,76 @@ func (s *Server) handleJunkDelete(w http.ResponseWriter, r *http.Request) {
 		"failedPaths": result.FailedPaths,
 		"failedItems": result.FailedItems,
 		"executed":    result.Executed,
+		"rejected":    rejected,
+	})
+}
+
+type usersDeleteRequest struct {
+	ScanID    string   `json:"scanId"`
+	Usernames []string `json:"usernames"`
+}
+
+// handleUsersDelete 删除最近一次扫描中的残留应用用户。
+func (s *Server) handleUsersDelete(w http.ResponseWriter, r *http.Request) {
+	var req usersDeleteRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "请求体解析失败: "+err.Error())
+		return
+	}
+	if req.ScanID == "" {
+		writeError(w, http.StatusBadRequest, "缺少 scanId")
+		return
+	}
+	if len(req.Usernames) == 0 {
+		writeError(w, http.StatusBadRequest, "未指定要清理的用户")
+		return
+	}
+
+	report, err := s.Store.Load(req.ScanID)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "扫描结果不存在")
+		return
+	}
+	allowed := make(map[string]struct{}, len(report.Users))
+	for _, user := range report.Users {
+		if user.Risk != model.RiskSafe {
+			continue
+		}
+		allowed[user.Username] = struct{}{}
+	}
+
+	seen := make(map[string]struct{}, len(req.Usernames))
+	names := make([]string, 0, len(req.Usernames))
+	rejected := 0
+	for _, raw := range req.Usernames {
+		name := strings.TrimSpace(raw)
+		if name == "" {
+			continue
+		}
+		if _, dup := seen[name]; dup {
+			continue
+		}
+		if _, ok := allowed[name]; !ok {
+			rejected++
+			continue
+		}
+		seen[name] = struct{}{}
+		names = append(names, name)
+	}
+	if len(names) == 0 {
+		writeError(w, http.StatusBadRequest, "没有可清理的用户，仅最近一次扫描中的安全项可清理")
+		return
+	}
+
+	result, err := s.Engine.DeleteAppUsers(r.Context(), names, s.cfg().Whitelist)
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"removed":     result.Removed,
+		"failed":      result.Failed,
+		"failedItems": result.FailedItems,
 		"rejected":    rejected,
 	})
 }

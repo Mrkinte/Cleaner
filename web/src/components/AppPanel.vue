@@ -15,6 +15,10 @@ import { useScanStore } from "@/stores/scan"
 import { formatBytes } from "@/utils/format"
 import type { FailureInfo, Item } from "@/types"
 
+const ellipsisTooltip = {
+  contentStyle: { maxWidth: "520px", wordBreak: "break-all" },
+} as const
+
 const store = useScanStore()
 const { running, percent, message, error, report } = storeToRefs(store)
 const notice = useMessage()
@@ -236,12 +240,7 @@ function clean() {
                 />
                 <n-ellipsis
                   style="flex: 0 1 auto; min-width: 0"
-                  :tooltip="{
-                    contentStyle: {
-                      maxWidth: '520px',
-                      wordBreak: 'break-all',
-                    },
-                  }"
+                  :tooltip="ellipsisTooltip"
                 >
                   {{ row.path }}
                 </n-ellipsis>

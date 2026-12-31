@@ -27,6 +27,10 @@ func (e *junkStubEngine) JunkDelete(_ context.Context, paths []string, dryRun bo
 	return e.result, nil
 }
 
+func (*junkStubEngine) DeleteAppUsers(context.Context, []string, []string) (fnos.UserDeleteResult, error) {
+	return fnos.UserDeleteResult{}, nil
+}
+
 func (*junkStubEngine) Plan(context.Context, string, []quarantine.Target) ([]quarantine.Entry, []quarantine.Problem, error) {
 	return nil, nil, nil
 }

@@ -29,6 +29,19 @@ type Item struct {
 	Reasons   []string  `json:"reasons"`
 }
 
+// AppUser 是应用安装时创建的系统用户。
+type AppUser struct {
+	Username  string   `json:"username"`
+	UID       int      `json:"uid"`
+	Groups    []string `json:"groups"`
+	Groupname string   `json:"groupname,omitempty"`
+	Home      string   `json:"home"`
+	Shell     string   `json:"shell"`
+	AppName   string   `json:"appName,omitempty"`
+	Risk      Risk     `json:"risk"`
+	Reasons   []string `json:"reasons"`
+}
+
 // InstalledApp 是应用中心权威清单中的一条记录。
 type InstalledApp struct {
 	Name    string `json:"name"`
@@ -90,6 +103,7 @@ type Report struct {
 	Volumes    []string         `json:"volumes"`
 	Installed  []InstalledApp   `json:"installed"`
 	Items      []Item           `json:"items"`
+	Users      []AppUser        `json:"users"`
 	Docker     []DockerResource `json:"docker"`
 	Trash      []TrashEntry     `json:"trash"`
 	Warnings   []string         `json:"warnings"`

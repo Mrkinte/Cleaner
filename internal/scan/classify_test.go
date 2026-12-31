@@ -97,6 +97,72 @@ func TestLoadInstalledFallback(t *testing.T) {
 	}
 }
 
+func TestClassifyAppUser(t *testing.T) {
+	cases := []struct {
+		name string
+		ev   fnos.AppAccountEvidence
+		want model.Risk
+	}{
+		{
+			name: "白名单优先于已安装",
+			ev:   fnos.AppAccountEvidence{Whitelisted: true, Protected: true},
+			want: model.RiskForbidden,
+		},
+		{
+			name: "已安装应用声明保护",
+			ev:   fnos.AppAccountEvidence{Protected: true, RunningPID: 42},
+			want: model.RiskForbidden,
+		},
+		{
+			name: "官方应用用户保留",
+			ev:   fnos.AppAccountEvidence{Official: true},
+			want: model.RiskForbidden,
+		},
+		{
+			name: "进程存活降级为人工确认",
+			ev:   fnos.AppAccountEvidence{RunningPID: 42},
+			want: model.RiskReview,
+		},
+		{
+			name: "仍拥有残留目录",
+			ev:   fnos.AppAccountEvidence{OwnedPaths: []string{"/vol1/@appdata/com.aurora.notes"}},
+			want: model.RiskReview,
+		},
+		{
+			name: "主目录仍有内容",
+			ev:   fnos.AppAccountEvidence{HomeEntries: 2},
+			want: model.RiskReview,
+		},
+		{
+			name: "同名组仍被使用",
+			ev:   fnos.AppAccountEvidence{GroupInUse: true},
+			want: model.RiskReview,
+		},
+		{
+			name: "同名组仍包含其他成员",
+			ev:   fnos.AppAccountEvidence{GroupMembers: []string{"other"}},
+			want: model.RiskReview,
+		},
+		{
+			name: "无任何在用迹象",
+			ev:   fnos.AppAccountEvidence{},
+			want: model.RiskSafe,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, reasons := ClassifyAppUser(tc.ev)
+			if got != tc.want {
+				t.Fatalf("期望 %s，实际 %s", tc.want, got)
+			}
+			if len(reasons) == 0 {
+				t.Fatal("必须给出判定理由")
+			}
+		})
+	}
+}
+
 func TestLoadInstalledAllFail(t *testing.T) {
 	s := &Scanner{
 		Sources: []fnos.InstalledSource{

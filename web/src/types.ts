@@ -13,6 +13,30 @@ export interface Item {
   reasons: string[]
 }
 
+export interface AppUser {
+  username: string
+  uid: number
+  groups: string[]
+  groupname?: string
+  home: string
+  shell: string
+  appName?: string
+  risk: Risk
+  reasons: string[]
+}
+
+export interface UserFailure {
+  username: string
+  reason: string
+}
+
+export interface UserDeleteResult {
+  removed: number
+  failed: number
+  failedItems?: UserFailure[]
+  rejected: number
+}
+
 export interface InstalledApp {
   name: string
   display: string
@@ -95,6 +119,7 @@ export interface Report {
   volumes: string[]
   installed: InstalledApp[]
   items: Item[]
+  users: AppUser[]
   docker: DockerResource[]
   trash: TrashEntry[]
   warnings: string[]

@@ -25,6 +25,7 @@ import type {
   TaskSnapshot,
   TrashEntry,
   UpdateInfo,
+  UserDeleteResult,
 } from "@/types"
 import { appBase } from "@/utils/base"
 
@@ -105,6 +106,11 @@ export const api = {
     request<JunkDeleteResult>("/junk/delete", {
       method: "POST",
       body: JSON.stringify({ paths, execute }),
+    }),
+  deleteUsers: (scanId: string, usernames: string[]) =>
+    request<UserDeleteResult>("/users/delete", {
+      method: "POST",
+      body: JSON.stringify({ scanId, usernames }),
     }),
   startDiskScan: (root = "") =>
     request<{ taskId: string }>("/disk/scan", {

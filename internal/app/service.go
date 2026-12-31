@@ -28,6 +28,7 @@ type Service struct {
 	disk     fnos.Disk
 	targeted fnos.Targeted
 	trash    fnos.Trash
+	accounts fnos.Accounts
 
 	diskDB *diskdb.DB
 	diskMu sync.Mutex
@@ -44,15 +45,21 @@ func NewService(dataDir string) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	runner := platform.NewRunner()
 	return &Service{
 		layout:   layout,
 		mover:    mover,
-		docker:   fnos.Docker{Runner: platform.NewRunner()},
+		docker:   fnos.Docker{Runner: runner},
 		junk:     fnos.Junk{Layout: layout},
 		disk:     fnos.Disk{Layout: layout},
 		targeted: fnos.Targeted{Layout: layout},
 		trash:    fnos.Trash{Layout: layout},
-		diskDB:   diskDB,
+		accounts: fnos.Accounts{
+			Runner:  runner,
+			Volumes: layout.Volumes,
+			Sources: installedSources(runner),
+		},
+		diskDB: diskDB,
 	}, nil
 }
 
@@ -105,19 +112,24 @@ func NewDocker() *fnos.Docker {
 	return &fnos.Docker{Runner: platform.NewRunner()}
 }
 
+// installedSources 返回按可靠性排序的已安装应用来源。
+func installedSources(runner platform.Runner) []fnos.InstalledSource {
+	return []fnos.InstalledSource{
+		fnos.PostgresSource{Runner: runner},
+		fnos.CLISource{Runner: runner},
+	}
+}
+
 func buildScanner(layout fnos.Layout, whitelist func() map[string]struct{}) *scan.Scanner {
 	runner := platform.NewRunner()
 	return &scan.Scanner{
-		Layout: layout,
-		// 权威清单来源按可靠性排序，前面的失败时自动降级到后者。
-		Sources: []fnos.InstalledSource{
-			fnos.PostgresSource{Runner: runner},
-			fnos.CLISource{Runner: runner},
-		},
+		Layout:    layout,
+		Sources:   installedSources(runner),
 		Process:   fnos.Process{Runner: runner},
 		Docker:    fnos.Docker{Runner: runner},
 		Systemd:   fnos.Systemd{Runner: runner},
 		Trash:     fnos.Trash{Layout: layout},
+		Accounts:  fnos.Accounts{Runner: runner, Volumes: layout.Volumes},
 		Whitelist: whitelist,
 	}
 }
@@ -180,6 +192,10 @@ func (s *Service) JunkScan(ctx context.Context, onProgress func(privsep.Progress
 
 func (s *Service) JunkDelete(_ context.Context, paths []string, dryRun bool) (fnos.JunkDeleteResult, error) {
 	return s.junk.Delete(paths, dryRun), nil
+}
+
+func (s *Service) DeleteAppUsers(ctx context.Context, usernames []string, whitelist []string) (fnos.UserDeleteResult, error) {
+	return s.accounts.Delete(ctx, usernames, whitelist)
 }
 
 func (s *Service) DiskScan(ctx context.Context, root string, onProgress func(privsep.Progress)) (*model.DiskReport, error) {

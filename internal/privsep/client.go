@@ -56,6 +56,12 @@ func (c *Client) JunkDelete(ctx context.Context, paths []string, dryRun bool) (f
 	return out, err
 }
 
+func (c *Client) DeleteAppUsers(ctx context.Context, usernames []string, whitelist []string) (fnos.UserDeleteResult, error) {
+	var out fnos.UserDeleteResult
+	err := c.call(ctx, MethodUsersDelete, usersDeleteParams{Usernames: usernames, Whitelist: whitelist}, nil, &out)
+	return out, err
+}
+
 func (c *Client) DiskScan(ctx context.Context, root string, onProgress func(Progress)) (*model.DiskReport, error) {
 	var out model.DiskReport
 	params := diskScanParams{Root: root}

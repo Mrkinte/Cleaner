@@ -180,6 +180,14 @@ func (s *Server) dispatch(ctx context.Context, req Request, w *frameWriter) {
 		result, err := s.Engine.JunkDelete(ctx, params.Paths, params.DryRun)
 		w.result(result, err)
 
+	case MethodUsersDelete:
+		var params usersDeleteParams
+		if !decodeParams(req.Params, &params, w) {
+			return
+		}
+		result, err := s.Engine.DeleteAppUsers(ctx, params.Usernames, params.Whitelist)
+		w.result(result, err)
+
 	case MethodDiskScan:
 		var params diskScanParams
 		if !decodeParams(req.Params, &params, w) {

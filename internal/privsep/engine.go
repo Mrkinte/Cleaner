@@ -26,6 +26,7 @@ type Engine interface {
 	Scan(ctx context.Context, whitelist []string, onProgress func(Progress)) (*model.Report, error)
 	JunkScan(ctx context.Context, onProgress func(Progress)) (*model.JunkReport, error)
 	JunkDelete(ctx context.Context, paths []string, dryRun bool) (fnos.JunkDeleteResult, error)
+	DeleteAppUsers(ctx context.Context, usernames []string, whitelist []string) (fnos.UserDeleteResult, error)
 	DiskScan(ctx context.Context, root string, onProgress func(Progress)) (*model.DiskReport, error)
 	DiskWindow(ctx context.Context, path string, depth int) (model.DiskNode, error)
 	DiskOverview(ctx context.Context) (model.DiskOverview, error)
