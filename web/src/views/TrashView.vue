@@ -129,7 +129,6 @@ function removeSelected() {
         <n-flex align="center">
           <n-button
             type="error"
-            size="large"
             :loading="busy"
             :disabled="checked.length === 0"
             @click="removeSelected"
@@ -139,7 +138,7 @@ function removeSelected() {
             </template>
             删除所选
           </n-button>
-          <n-button size="large" :loading="running" @click="store.start()">
+          <n-button :loading="running" @click="store.start()">
             <template #icon>
               <n-icon :component="FlashOutline" />
             </template>

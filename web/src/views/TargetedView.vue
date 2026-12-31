@@ -558,18 +558,13 @@ onBeforeUnmount(() => {
 
       <n-flex align="center" justify="space-between" :wrap="true" :size="12">
         <n-flex align="center" :size="12">
-          <n-button
-            type="primary"
-            size="large"
-            :loading="running"
-            @click="startScan"
-          >
+          <n-button type="primary" :loading="running" @click="startScan">
             <template #icon>
               <n-icon :component="SearchOutline" />
             </template>
             开始扫描
           </n-button>
-          <n-button v-if="running" size="large" @click="cancelScan">
+          <n-button v-if="running" @click="cancelScan">
             <template #icon>
               <n-icon :component="StopOutline" />
             </template>
@@ -610,7 +605,6 @@ onBeforeUnmount(() => {
           </n-flex>
           <n-button
             type="warning"
-            size="large"
             :disabled="selectedPaths.length === 0 || running"
             @click="moveSelected"
           >

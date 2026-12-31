@@ -614,13 +614,13 @@ onBeforeUnmount(() => {
         <n-text v-if="lastScanText" depth="3" class="disk-view__summary">
           上次扫描 {{ lastScanText }}
         </n-text>
-        <n-button :loading="running" size="large" @click="refresh">
+        <n-button :loading="running" @click="refresh">
           <template #icon>
             <n-icon :component="FlashOutline" />
           </template>
           开始扫描
         </n-button>
-        <n-button v-if="running" size="large" @click="cancel">
+        <n-button v-if="running" @click="cancel">
           <template #icon>
             <n-icon :component="StopOutline" />
           </template>

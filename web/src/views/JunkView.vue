@@ -204,7 +204,6 @@ onMounted(async () => {
         <n-flex align="center">
           <n-button
             type="error"
-            size="large"
             :disabled="selectedPaths.length === 0"
             @click="removeSelected"
           >
@@ -213,7 +212,7 @@ onMounted(async () => {
             </template>
             删除所选
           </n-button>
-          <n-button size="large" :loading="running" @click="start()">
+          <n-button :loading="running" @click="start()">
             <template #icon>
               <n-icon :component="FlashOutline" />
             </template>

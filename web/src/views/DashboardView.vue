@@ -10,7 +10,7 @@ const tab = ref<"app" | "docker">("app")
   <n-card :bordered="false" style="flex: 1">
     <n-flex vertical :size="12">
       <n-flex justify="space-between" align="center">
-        <n-radio-group v-model:value="tab" size="large">
+        <n-radio-group v-model:value="tab">
           <n-radio-button value="app">原生App</n-radio-button>
           <n-radio-button value="docker">Docker</n-radio-button>
         </n-radio-group>

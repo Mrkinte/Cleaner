@@ -146,7 +146,6 @@ function prune() {
       <n-flex align="center">
         <n-button
           type="error"
-          size="large"
           :disabled="selectedRows.length === 0"
           @click="prune"
         >
@@ -155,7 +154,7 @@ function prune() {
           </template>
           删除所选
         </n-button>
-        <n-button size="large" :loading="running" @click="store.start()">
+        <n-button :loading="running" @click="store.start()">
           <template #icon>
             <n-icon :component="FlashOutline" />
           </template>

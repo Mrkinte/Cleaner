@@ -133,7 +133,7 @@ function clean() {
       </n-flex>
 
       <n-flex align="center">
-        <n-button size="large" @click="openQuarantine">
+        <n-button @click="openQuarantine">
           <template #icon>
             <n-icon :component="ArchiveOutline" />
           </template>
@@ -141,7 +141,6 @@ function clean() {
         </n-button>
         <n-button
           type="warning"
-          size="large"
           :disabled="selectedPaths.length === 0"
           @click="clean"
         >
@@ -150,7 +149,7 @@ function clean() {
           </template>
           删除所选
         </n-button>
-        <n-button size="large" :loading="running" @click="store.start()">
+        <n-button :loading="running" @click="store.start()">
           <template #icon>
             <n-icon :component="FlashOutline" />
           </template>

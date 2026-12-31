@@ -154,7 +154,7 @@ onMounted(load)
     </template>
     <template #header-extra>
       <n-flex>
-        <n-button :loading="loading" size="large" @click="load">
+        <n-button :loading="loading" @click="load">
           <template #icon>
             <n-icon :component="RefreshOutline" />
           </template>
@@ -165,11 +165,7 @@ onMounted(load)
           @positive-click="clearRecords"
         >
           <template #trigger>
-            <n-button
-              type="error"
-              size="large"
-              :disabled="finishedCount === 0 || loading"
-            >
+            <n-button type="error" :disabled="finishedCount === 0 || loading">
               <template #icon>
                 <n-icon :component="TrashOutline" />
               </template>
