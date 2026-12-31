@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue"
+import { useRouter } from "vue-router"
 import { useMessage } from "naive-ui"
 import {
   ArchiveOutline,
+  ArrowBackOutline,
   InformationCircleOutline,
   RefreshOutline,
   TrashOutline,
@@ -13,6 +15,7 @@ import { formatBytes, formatTime } from "@/utils/format"
 import type { Batch, BatchStatus, FailureInfo } from "@/types"
 
 const notice = useMessage()
+const router = useRouter()
 const batches = ref<Batch[]>([])
 const loading = ref(false)
 const failures = ref<FailureInfo[]>([])
@@ -130,11 +133,25 @@ async function clearRecords() {
   }
 }
 
+function goBack() {
+  void router.push({ name: "dashboard" })
+}
+
 onMounted(load)
 </script>
 
 <template>
-  <n-card :bordered="false" title="隔离区" style="flex: 1">
+  <n-card :bordered="false" style="flex: 1">
+    <template #header>
+      <n-flex align="center" :size="8">
+        <n-button quaternary @click="goBack">
+          <template #icon>
+            <n-icon :component="ArrowBackOutline" />
+          </template>
+        </n-button>
+        <n-text strong style="font-size: 18px">隔离区</n-text>
+      </n-flex>
+    </template>
     <template #header-extra>
       <n-flex>
         <n-button :loading="loading" size="large" @click="load">

@@ -136,148 +136,145 @@ function prune() {
 </script>
 
 <template>
-  <n-card :bordered="false" style="flex: 1">
-    <n-flex vertical :size="12">
-      <n-flex justify="space-between">
-        <n-flex align="center" :size="64">
-          <n-statistic label="候选资源" :value="candidates.length" />
-          <n-statistic label="预计可释放" :value="formatBytes(selectedBytes)" />
-        </n-flex>
-
-        <n-flex align="center">
-          <n-button
-            type="error"
-            size="large"
-            :loading="running"
-            :disabled="selectedRows.length === 0"
-            @click="prune"
-          >
-            <template #icon>
-              <n-icon :component="TrashOutline" />
-            </template>
-            删除所选
-          </n-button>
-          <n-button size="large" :loading="running" @click="store.start()">
-            <template #icon>
-              <n-icon :component="FlashOutline" />
-            </template>
-            开始扫描
-          </n-button>
-        </n-flex>
+  <n-flex vertical :size="12">
+    <n-flex justify="space-between">
+      <n-flex align="center" :size="64">
+        <n-statistic label="候选资源" :value="candidates.length" />
+        <n-statistic label="预计可释放" :value="formatBytes(selectedBytes)" />
       </n-flex>
 
-      <n-progress
-        v-if="running"
-        type="line"
-        :percentage="percent"
-        :show-indicator="false"
-      />
-      <n-alert v-if="error" type="error" :bordered="false">
-        {{ error }}
-      </n-alert>
       <n-flex align="center">
-        <n-icon
-          v-if="!running && report"
-          :component="CheckmarkCircleOutline"
-          color="#18a058"
-          :size="20"
-        />
-        <n-text depth="3">
-          {{
-            running
-              ? message
-              : report
-                ? `扫描完成 · 共找到 ${candidates.length} 项可删除资源`
-                : "尚未扫描"
-          }}
-        </n-text>
-      </n-flex>
-
-      <n-collapse
-        :key="report?.id ?? 'empty'"
-        :default-expanded-names="['container', 'image', 'volume']"
-        style="margin-top: 12px"
-      >
-        <n-collapse-item
-          v-for="group in grouped"
-          :key="group.key"
-          :name="group.key"
+        <n-button
+          type="error"
+          size="large"
+          :disabled="selectedRows.length === 0"
+          @click="prune"
         >
-          <template #header>
-            <n-flex align="center">
-              <n-checkbox
-                size="large"
-                :checked="isChecked(group.rows)"
-                :indeterminate="isIndeterminate(group.rows)"
-                @click.stop
-                @update:checked="
-                  (value: boolean) => toggleGroup(group.rows, value)
-                "
-              />
-              <n-text strong>{{ group.title }}</n-text>
-              <n-text depth="3"
-                >{{ group.rows.length }} 项{{
-                  group.bytes > 0 ? ` · ${formatBytes(group.bytes)}` : ""
-                }}</n-text
-              >
-            </n-flex>
+          <template #icon>
+            <n-icon :component="TrashOutline" />
           </template>
-
-          <n-list hoverable>
-            <n-list-item v-for="row in group.rows" :key="row.id">
-              <div class="docker-row">
-                <n-checkbox
-                  v-model:checked="selected[row.id]"
-                  :disabled="row.risk === 'forbidden'"
-                  size="large"
-                  class="docker-row__check"
-                />
-                <div class="docker-row__body">
-                  <div class="docker-row__title">
-                    <n-ellipsis
-                      class="docker-row__name"
-                      :tooltip="ellipsisTooltip"
-                    >
-                      {{ row.name }}
-                    </n-ellipsis>
-                    <n-tag
-                      v-if="riskLabel(row)"
-                      size="small"
-                      :type="riskTagType(row)"
-                      :bordered="false"
-                    >
-                      {{ riskLabel(row) }}
-                    </n-tag>
-                  </div>
-                  <n-text depth="3" class="docker-row__meta">
-                    <n-ellipsis
-                      class="docker-row__meta-text"
-                      :tooltip="ellipsisTooltip"
-                    >
-                      {{ metaText(row) }}
-                    </n-ellipsis>
-                    <span v-if="row.sizeBytes > 0" class="docker-row__size">
-                      {{ formatBytes(row.sizeBytes) }}
-                    </span>
-                  </n-text>
-                </div>
-              </div>
-            </n-list-item>
-          </n-list>
-        </n-collapse-item>
-      </n-collapse>
-
-      <n-empty
-        v-if="!running && candidates.length === 0"
-        description="没有可清理的 Docker 资源"
-        style="margin: 64px 0"
-      >
-        <template #icon>
-          <n-icon :component="CubeOutline" />
-        </template>
-      </n-empty>
+          删除所选
+        </n-button>
+        <n-button size="large" :loading="running" @click="store.start()">
+          <template #icon>
+            <n-icon :component="FlashOutline" />
+          </template>
+          开始扫描
+        </n-button>
+      </n-flex>
     </n-flex>
-  </n-card>
+
+    <n-progress
+      v-if="running"
+      type="line"
+      :percentage="percent"
+      :show-indicator="false"
+    />
+    <n-alert v-if="error" type="error" :bordered="false">
+      {{ error }}
+    </n-alert>
+    <n-flex align="center">
+      <n-icon
+        v-if="!running && report"
+        :component="CheckmarkCircleOutline"
+        color="#18a058"
+        :size="20"
+      />
+      <n-text depth="3">
+        {{
+          running
+            ? message
+            : report
+              ? `扫描完成 · 共找到 ${candidates.length} 项可删除资源`
+              : "尚未扫描"
+        }}
+      </n-text>
+    </n-flex>
+
+    <n-collapse
+      :key="report?.id ?? 'empty'"
+      :default-expanded-names="['container', 'image', 'volume']"
+      style="margin-top: 12px"
+    >
+      <n-collapse-item
+        v-for="group in grouped"
+        :key="group.key"
+        :name="group.key"
+      >
+        <template #header>
+          <n-flex align="center">
+            <n-checkbox
+              size="large"
+              :checked="isChecked(group.rows)"
+              :indeterminate="isIndeterminate(group.rows)"
+              @click.stop
+              @update:checked="
+                (value: boolean) => toggleGroup(group.rows, value)
+              "
+            />
+            <n-text strong>{{ group.title }}</n-text>
+            <n-text depth="3"
+              >{{ group.rows.length }} 项{{
+                group.bytes > 0 ? ` · ${formatBytes(group.bytes)}` : ""
+              }}</n-text
+            >
+          </n-flex>
+        </template>
+
+        <n-list hoverable>
+          <n-list-item v-for="row in group.rows" :key="row.id">
+            <div class="docker-row">
+              <n-checkbox
+                v-model:checked="selected[row.id]"
+                :disabled="row.risk === 'forbidden'"
+                size="large"
+                class="docker-row__check"
+              />
+              <div class="docker-row__body">
+                <div class="docker-row__title">
+                  <n-ellipsis
+                    class="docker-row__name"
+                    :tooltip="ellipsisTooltip"
+                  >
+                    {{ row.name }}
+                  </n-ellipsis>
+                  <n-tag
+                    v-if="riskLabel(row)"
+                    size="small"
+                    :type="riskTagType(row)"
+                    :bordered="false"
+                  >
+                    {{ riskLabel(row) }}
+                  </n-tag>
+                </div>
+                <n-text depth="3" class="docker-row__meta">
+                  <n-ellipsis
+                    class="docker-row__meta-text"
+                    :tooltip="ellipsisTooltip"
+                  >
+                    {{ metaText(row) }}
+                  </n-ellipsis>
+                  <span v-if="row.sizeBytes > 0" class="docker-row__size">
+                    {{ formatBytes(row.sizeBytes) }}
+                  </span>
+                </n-text>
+              </div>
+            </div>
+          </n-list-item>
+        </n-list>
+      </n-collapse-item>
+    </n-collapse>
+
+    <n-empty
+      v-if="!running && candidates.length === 0"
+      description="没有可清理的 Docker 资源"
+      style="margin: 64px 0"
+    >
+      <template #icon>
+        <n-icon :component="CubeOutline" />
+      </template>
+    </n-empty>
+  </n-flex>
 </template>
 
 <style scoped>

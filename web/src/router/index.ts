@@ -9,11 +9,6 @@ const routes: RouteRecordRaw[] = [
     component: () => import("@/views/DashboardView.vue"),
   },
   {
-    path: "/docker",
-    name: "docker",
-    component: () => import("@/views/DockerView.vue"),
-  },
-  {
     path: "/junk",
     name: "junk",
     component: () => import("@/views/JunkView.vue"),
@@ -37,6 +32,7 @@ const routes: RouteRecordRaw[] = [
     path: "/quarantine",
     name: "quarantine",
     component: () => import("@/views/QuarantineView.vue"),
+    meta: { activeMenu: "dashboard" },
   },
   {
     path: "/settings",

@@ -205,7 +205,6 @@ onMounted(async () => {
           <n-button
             type="error"
             size="large"
-            :loading="running"
             :disabled="selectedPaths.length === 0"
             @click="removeSelected"
           >

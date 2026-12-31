@@ -5,8 +5,6 @@ import { useRoute, useRouter } from "vue-router"
 import { NIcon, dateZhCN, zhCN } from "naive-ui"
 import type { MenuOption } from "naive-ui"
 import {
-  ArchiveOutline,
-  CubeOutline,
   FileTrayOutline,
   SearchOutline,
   PieChartOutline,
@@ -40,17 +38,18 @@ function renderIcon(component: Component) {
 
 const menuOptions: MenuOption[] = [
   { label: "卸载残留", key: "dashboard", icon: renderIcon(TrashBinOutline) },
-  { label: "Docker", key: "docker", icon: renderIcon(CubeOutline) },
   { label: "垃圾文件", key: "junk", icon: renderIcon(FileTrayOutline) },
   { label: "定向清理", key: "targeted", icon: renderIcon(SearchOutline) },
   { label: "空间分析", key: "disk", icon: renderIcon(PieChartOutline) },
   { label: "回收站", key: "trash", icon: renderIcon(TrashOutline) },
-  { label: "隔离区", key: "quarantine", icon: renderIcon(ArchiveOutline) },
   { label: "设置", key: "settings", icon: renderIcon(SettingsOutline) },
   { label: "关于", key: "about", icon: renderIcon(InformationCircleOutline) },
 ]
 
-const active = computed(() => String(route.name ?? "dashboard"))
+const active = computed(() => {
+  const activeMenu = route.meta.activeMenu as string | undefined
+  return activeMenu ?? String(route.name ?? "dashboard")
+})
 
 const siderContentStyle = computed(() =>
   collapsed.value ? "padding: 16px 0" : "padding: 16px 8px",
