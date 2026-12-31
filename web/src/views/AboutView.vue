@@ -174,7 +174,11 @@ onMounted(async () => {
     />
   </n-card>
 
-  <n-card :bordered="false" title="支持的垃圾文件" style="margin-top: 16px">
+  <n-card
+    :bordered="false"
+    title="支持的跨系统遗留文件"
+    style="margin-top: 16px"
+  >
     <n-descriptions
       :column="1"
       label-placement="left"

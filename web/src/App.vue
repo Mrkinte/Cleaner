@@ -38,7 +38,7 @@ function renderIcon(component: Component) {
 
 const menuOptions: MenuOption[] = [
   { label: "卸载残留", key: "dashboard", icon: renderIcon(TrashBinOutline) },
-  { label: "垃圾文件", key: "junk", icon: renderIcon(FileTrayOutline) },
+  { label: "跨系统遗留", key: "junk", icon: renderIcon(FileTrayOutline) },
   { label: "定向清理", key: "targeted", icon: renderIcon(SearchOutline) },
   { label: "空间分析", key: "disk", icon: renderIcon(PieChartOutline) },
   { label: "回收站", key: "trash", icon: renderIcon(TrashOutline) },

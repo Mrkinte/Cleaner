@@ -522,7 +522,7 @@ func (s *Server) handleJunkGet(w http.ResponseWriter, _ *http.Request) {
 	rep := s.junkReport
 	s.junkMu.RUnlock()
 	if rep == nil {
-		writeError(w, http.StatusNotFound, "尚未扫描垃圾文件")
+		writeError(w, http.StatusNotFound, "尚未扫描跨系统遗留文件")
 		return
 	}
 	writeJSON(w, http.StatusOK, rep)
@@ -551,7 +551,7 @@ func (s *Server) handleJunkDelete(w http.ResponseWriter, r *http.Request) {
 	rep := s.junkReport
 	s.junkMu.RUnlock()
 	if rep == nil {
-		writeError(w, http.StatusBadRequest, "请先扫描垃圾文件")
+		writeError(w, http.StatusBadRequest, "请先扫描跨系统遗留文件")
 		return
 	}
 

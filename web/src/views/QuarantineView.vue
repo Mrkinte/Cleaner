@@ -180,7 +180,7 @@ onMounted(load)
     <n-flex align="center" style="margin-bottom: 12px" :wrap="false">
       <n-icon :component="InformationCircleOutline" color="orange" :size="20" />
       <n-text style="color: orange">
-        为避免应用数据被误删，清理卸载残留时会先移入此处，超期后自动释放。但Docker、垃圾文件、回收站的数据会被直接删除，请谨慎对待。
+        为避免应用数据被误删，清理卸载残留时会先移入此处，超期后自动释放。但Docker、跨系统遗留、回收站的数据会被直接删除，请谨慎对待。
       </n-text>
     </n-flex>
 
