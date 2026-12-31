@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/mrkinte/cleaner/internal/model"
 )
@@ -70,6 +71,13 @@ func (t Trash) MoveToTrash(ctx context.Context, path string) (MoveToTrashResult,
 	if err := os.Rename(plan.source, dest); err != nil {
 		return MoveToTrashResult{}, fmt.Errorf("移至回收站失败: %w", err)
 	}
+	uid := 0
+	if info, err := os.Stat(plan.userRoot); err == nil {
+		if st, ok := info.Sys().(*syscall.Stat_t); ok {
+			uid = int(st.Uid)
+		}
+	}
+	_ = syscall.Setxattr(dest, trashRecordAttr, []byte(fmt.Sprintf("u:%d,t:%d", uid, time.Now().Unix())), 0)
 	return MoveToTrashResult{Path: plan.source, TrashPath: dest}, nil
 }
 

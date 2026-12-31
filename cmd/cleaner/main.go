@@ -618,7 +618,7 @@ func printSummary(r *model.Report) {
 
 	fmt.Printf("\n回收站    : %d 项，合计 %s\n", r.Stats.TrashCount, humanBytes(r.Stats.TrashBytes))
 	for _, t := range r.Trash {
-		fmt.Printf("  %-10s %-14s %s\n", humanBytes(t.SizeBytes), t.Volume+"/"+t.Share, t.Name)
+		fmt.Printf("  %-10s %-14s %s\n", humanBytes(t.SizeBytes), t.Volume+"/"+t.UserID, t.OriginalPath)
 	}
 
 	if len(r.Warnings) > 0 {

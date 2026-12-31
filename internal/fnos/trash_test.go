@@ -8,10 +8,10 @@ import (
 	"time"
 )
 
-// 只允许删除与回收站枚举结果完全一致的路径。
-func TestPurgePathsOnlyEnumerated(t *testing.T) {
+// 仅允许删除回收站根目录内存在的路径。
+func TestPurgePathsOnlyWithinTrashRoot(t *testing.T) {
 	vol := t.TempDir()
-	bucket := filepath.Join(vol, "1000", TrashRel, "ShareA")
+	bucket := filepath.Join(vol, "1000", TrashRel)
 	mustMkdir(t, bucket)
 
 	inside := writeFile(t, bucket, "a.txt")
@@ -63,7 +63,7 @@ func TestPurgeOlderThanRequiresRetention(t *testing.T) {
 
 func TestChildrenReturnsNestedEntries(t *testing.T) {
 	vol := t.TempDir()
-	bucket := filepath.Join(vol, "1000", TrashRel, "ShareA")
+	bucket := filepath.Join(vol, "1000", TrashRel)
 	sub := filepath.Join(bucket, "folder")
 	mustMkdir(t, sub)
 	writeFile(t, sub, "deep.txt")
@@ -98,7 +98,7 @@ func TestChildrenReturnsNestedEntries(t *testing.T) {
 
 func TestPurgePathsAllowsNestedPath(t *testing.T) {
 	vol := t.TempDir()
-	bucket := filepath.Join(vol, "1000", TrashRel, "ShareA")
+	bucket := filepath.Join(vol, "1000", TrashRel)
 	sub := filepath.Join(bucket, "folder")
 	mustMkdir(t, sub)
 	nested := writeFile(t, sub, "deep.txt")
@@ -113,5 +113,57 @@ func TestPurgePathsAllowsNestedPath(t *testing.T) {
 	}
 	if _, err := os.Stat(nested); !os.IsNotExist(err) {
 		t.Fatalf("嵌套条目应被删除, err = %v", err)
+	}
+}
+
+func TestEntriesIncludeEmptyDirectory(t *testing.T) {
+	vol := t.TempDir()
+	bucketPath := filepath.Join(vol, "1000", TrashRel)
+	mustMkdir(t, filepath.Join(bucketPath, "empty"))
+	writeFile(t, bucketPath, "a.txt")
+
+	trash := Trash{Layout: Layout{Volumes: []string{vol}}}
+	buckets := trash.Buckets()
+	if len(buckets) != 1 {
+		t.Fatalf("回收站数量 = %d, want 1", len(buckets))
+	}
+	entries := trash.Entries(buckets[0], true)
+	if len(entries) != 2 {
+		t.Fatalf("条目数量 = %d, want 2", len(entries))
+	}
+	var found bool
+	for _, entry := range entries {
+		if entry.Name != "empty" {
+			continue
+		}
+		found = true
+		wantOriginal := filepath.Join(vol, "1000", "empty")
+		if !entry.IsDir || entry.SizeBytes != 0 || entry.OriginalPath != wantOriginal {
+			t.Fatalf("空目录条目异常: %+v", entry)
+		}
+	}
+	if !found {
+		t.Fatalf("未返回空目录: %+v", entries)
+	}
+}
+
+func TestBucketsIncludeEmptyTrashRoot(t *testing.T) {
+	vol := t.TempDir()
+	emptyRoot := filepath.Join(vol, "1000", TrashRel)
+	mustMkdir(t, emptyRoot)
+	otherRoot := filepath.Join(vol, "1001", TrashRel)
+	mustMkdir(t, otherRoot)
+	mustMkdir(t, filepath.Join(vol, "1002"))
+
+	trash := Trash{Layout: Layout{Volumes: []string{vol}}}
+	buckets := trash.Buckets()
+	if len(buckets) != 2 {
+		t.Fatalf("回收站数量 = %d, want 2", len(buckets))
+	}
+	if buckets[0].Path != emptyRoot || buckets[0].Root != vol || buckets[0].UserID != "1000" {
+		t.Fatalf("回收站信息异常: %+v", buckets[0])
+	}
+	if buckets[1].Path != otherRoot || buckets[1].UserID != "1001" {
+		t.Fatalf("回收站信息异常: %+v", buckets[1])
 	}
 }

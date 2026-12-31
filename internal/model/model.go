@@ -51,16 +51,16 @@ type InstalledApp struct {
 	Source  string `json:"source"`
 }
 
-// TrashEntry 是回收站里的一个条目。
+// TrashEntry 是回收站中的条目。
 type TrashEntry struct {
-	Path      string    `json:"path"`
-	Volume    string    `json:"volume"`
-	UserID    string    `json:"userId"`
-	Share     string    `json:"share"`
-	Name      string    `json:"name"`
-	IsDir     bool      `json:"isDir"`
-	SizeBytes int64     `json:"sizeBytes"`
-	ModTime   time.Time `json:"modTime"`
+	Path         string    `json:"path"`
+	OriginalPath string    `json:"originalPath"`
+	Volume       string    `json:"volume"`
+	UserID       string    `json:"userId"`
+	Name         string    `json:"name"`
+	IsDir        bool      `json:"isDir"`
+	SizeBytes    int64     `json:"sizeBytes"`
+	ModTime      time.Time `json:"modTime"`
 }
 
 // Stats 是报告的汇总统计。

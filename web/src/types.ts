@@ -74,9 +74,9 @@ export interface BugReport {
 
 export interface TrashEntry {
   path: string
+  originalPath?: string
   volume: string
   userId: string
-  share: string
   name: string
   isDir: boolean
   sizeBytes: number

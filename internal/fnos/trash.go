@@ -8,19 +8,22 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/mrkinte/cleaner/internal/model"
 	"github.com/mrkinte/cleaner/internal/platform"
 )
 
-// TrashBucket 是回收站的一个分区，对应"某用户在某共享目录下"的回收站。
-// 实际路径：/volN/<uid>/.@#local/trash/<共享名>/
+const trashRecordAttr = "user.trim-trashbin-record"
+
+// TrashBucket 是用户的回收站根目录。
+// 路径：/volN/<uid>/.@#local/trash/
 type TrashBucket struct {
 	Volume string
 	UserID string
-	Share  string
 	Path   string
+	Root   string
 }
 
 // Trash 负责发现回收站并枚举其内容。
@@ -28,7 +31,7 @@ type Trash struct {
 	Layout Layout
 }
 
-// Buckets 枚举所有回收站分区。
+// Buckets 枚举所有用户的回收站根目录。
 func (t Trash) Buckets() []TrashBucket {
 	var buckets []TrashBucket
 	for _, vol := range t.Layout.Volumes {
@@ -45,21 +48,16 @@ func (t Trash) Buckets() []TrashBucket {
 				continue
 			}
 			base := filepath.Join(vol, e.Name(), TrashRel)
-			shares, err := os.ReadDir(base)
-			if err != nil {
+			info, err := os.Stat(base)
+			if err != nil || !info.IsDir() {
 				continue
 			}
-			for _, s := range shares {
-				if !s.IsDir() {
-					continue
-				}
-				buckets = append(buckets, TrashBucket{
-					Volume: filepath.Base(vol),
-					UserID: e.Name(),
-					Share:  s.Name(),
-					Path:   filepath.Join(base, s.Name()),
-				})
-			}
+			buckets = append(buckets, TrashBucket{
+				Volume: filepath.Base(vol),
+				UserID: e.Name(),
+				Path:   base,
+				Root:   vol,
+			})
 		}
 	}
 	return buckets
@@ -76,8 +74,8 @@ type PurgeResult struct {
 	FailedPaths  []string `json:"failedPaths,omitempty"`
 }
 
-// PurgeOlderThan 删除修改时间早于 threshold 的条目。
-// dryRun 为 true 时只统计不删除。阈值必须为正数，拒绝无条件清空。
+// PurgeOlderThan 清理删除时间早于 threshold 的条目。
+// dryRun 为 true 时仅统计；retentionDays 必须大于 0。
 func (t Trash) PurgeOlderThan(ctx context.Context, retentionDays int, dryRun bool, now time.Time) (PurgeResult, error) {
 	if retentionDays <= 0 {
 		return PurgeResult{}, fmt.Errorf("保留天数必须大于 0，拒绝无条件清空回收站")
@@ -111,7 +109,7 @@ func (t Trash) PurgeOlderThan(ctx context.Context, retentionDays int, dryRun boo
 }
 
 // PurgePaths 删除指定的回收站条目。
-// 允许删除回收站分区内的任意子路径，分区根目录及回收站之外的路径记为失败。
+// 允许删除回收站根目录内的子路径；根目录本身及回收站之外的路径记为失败。
 func (t Trash) PurgePaths(ctx context.Context, paths []string, dryRun bool) (PurgeResult, error) {
 	if len(paths) == 0 {
 		return PurgeResult{}, fmt.Errorf("未指定要删除的条目")
@@ -121,7 +119,7 @@ func (t Trash) PurgePaths(ctx context.Context, paths []string, dryRun bool) (Pur
 	seen := make(map[string]struct{}, len(paths))
 	for _, p := range paths {
 		clean := filepath.Clean(strings.TrimSpace(p))
-		if clean == "" || clean == "." {
+		if clean == "." {
 			continue
 		}
 		if _, ok := seen[clean]; ok {
@@ -158,7 +156,7 @@ func (t Trash) PurgePaths(ctx context.Context, paths []string, dryRun bool) (Pur
 			return result, err
 		}
 		for p := range pending {
-			if p == bucket.Path || !isWithinPath(bucket.Path, p) {
+			if !isWithinPath(bucket.Path, p) {
 				continue
 			}
 			if err := checkTrashAncestors(bucket.Path, p, true); err != nil {
@@ -196,10 +194,10 @@ func (t Trash) PurgePaths(ctx context.Context, paths []string, dryRun bool) (Pur
 	return result, nil
 }
 
-// Children 枚举回收站内指定目录的直接子项，路径必须位于某个回收站分区内。
+// Children 枚举回收站内指定目录的直接子项，路径必须位于回收站根目录内。
 func (t Trash) Children(path string) ([]model.TrashEntry, error) {
 	trimmed := strings.TrimSpace(path)
-	if trimmed == "" || !filepath.IsAbs(trimmed) {
+	if !filepath.IsAbs(trimmed) {
 		return nil, invalidRecyclePath("回收站路径必须是绝对路径")
 	}
 	clean := filepath.Clean(trimmed)
@@ -223,7 +221,7 @@ func (t Trash) Children(path string) ([]model.TrashEntry, error) {
 	return readTrashEntries(bucket, clean, true), nil
 }
 
-// Entries 枚举某个回收站分区内的条目。computeSize 控制是否递归统计目录大小。
+// Entries 枚举用户回收站内的条目，computeSize 控制是否递归统计目录大小。
 func (t Trash) Entries(b TrashBucket, computeSize bool) []model.TrashEntry {
 	return readTrashEntries(b, b.Path, computeSize)
 }
@@ -248,18 +246,44 @@ func readTrashEntries(b TrashBucket, dir string, computeSize bool) []model.Trash
 		} else {
 			size = info.Size()
 		}
+		modTime := info.ModTime()
+		if deletedAt, ok := trashDeleteTime(full); ok {
+			modTime = deletedAt
+		}
+		originalPath := full
+		if rel, err := filepath.Rel(b.Path, full); err == nil {
+			originalPath = filepath.Join(b.Root, b.UserID, rel)
+		}
 		out = append(out, model.TrashEntry{
-			Path:      full,
-			Volume:    b.Volume,
-			UserID:    b.UserID,
-			Share:     b.Share,
-			Name:      e.Name(),
-			IsDir:     e.IsDir(),
-			SizeBytes: size,
-			ModTime:   info.ModTime(),
+			Path:         full,
+			OriginalPath: originalPath,
+			Volume:       b.Volume,
+			UserID:       b.UserID,
+			Name:         e.Name(),
+			IsDir:        e.IsDir(),
+			SizeBytes:    size,
+			ModTime:      modTime,
 		})
 	}
 	return out
+}
+
+func trashDeleteTime(path string) (time.Time, bool) {
+	buf := make([]byte, 256)
+	n, err := syscall.Getxattr(path, trashRecordAttr, buf)
+	if err != nil || n <= 0 {
+		return time.Time{}, false
+	}
+	for _, part := range strings.Split(string(buf[:n]), ",") {
+		if !strings.HasPrefix(part, "t:") {
+			continue
+		}
+		sec, err := strconv.ParseInt(strings.TrimPrefix(part, "t:"), 10, 64)
+		if err == nil && sec > 0 {
+			return time.Unix(sec, 0), true
+		}
+	}
+	return time.Time{}, false
 }
 
 func (t Trash) bucketFor(path string) (TrashBucket, bool) {
@@ -279,7 +303,7 @@ func isWithinPath(base, path string) bool {
 	return !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) && !filepath.IsAbs(rel)
 }
 
-// checkTrashAncestors 校验目标路径的各级路径项，拒绝包含符号链接的路径。
+// checkTrashAncestors 逐级校验路径，拒绝包含符号链接的路径。
 func checkTrashAncestors(bucketPath, target string, allowMissing bool) error {
 	rel, err := filepath.Rel(bucketPath, target)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {

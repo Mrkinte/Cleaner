@@ -33,24 +33,43 @@ const totalBytes = computed(() => report.value?.stats.trashBytes ?? 0)
 
 const columns: DataTableColumns<TrashNode> = [
   { type: "selection" },
-  { title: "名称", key: "name", tree: true, ellipsis: { tooltip: true } },
-  { title: "共享目录", key: "share", width: 120 },
-  {
-    title: "占用",
-    key: "sizeBytes",
-    width: 96,
-    render: (row) => formatBytes(row.sizeBytes),
-  },
+  { title: "文件名", key: "name", tree: true, ellipsis: { tooltip: true } },
   {
     title: "删除时间",
     key: "modTime",
     width: 168,
     render: (row) => formatDateTime(row.modTime),
   },
+  {
+    title: "大小",
+    key: "sizeBytes",
+    width: 96,
+    render: (row) => (row.isDir ? "-" : formatBytes(row.sizeBytes)),
+  },
+  {
+    title: "原始位置",
+    key: "originalPath",
+    ellipsis: { tooltip: true },
+    render: (row) => originalLocation(row),
+  },
+  {
+    title: "类型",
+    key: "kind",
+    width: 88,
+    render: (row) => (row.isDir ? "文件夹" : "文件"),
+  },
 ]
 
 function toNode(entry: TrashEntry): TrashNode {
   return { ...entry, isLeaf: !entry.isDir }
+}
+
+function originalLocation(entry: TrashEntry) {
+  const raw =
+    entry.originalPath || entry.path.replace(/\/\.@#local\/trash(?=\/|$)/, "")
+  const match = /^\/vol(\d+)\/[^/]+\/(.*)$/.exec(raw)
+  if (!match) return raw
+  return `存储空间 ${match[1]}/我的文件/${match[2]}`
 }
 
 watch(

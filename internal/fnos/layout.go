@@ -25,8 +25,8 @@ const (
 	OfficialRoot = "/usr/local/apps"
 	// RuntimeRoot 是应用本体的统一落点。
 	RuntimeRoot = "/var/apps"
-	// TrashRel 是回收站相对用户目录的位置，实际结构为
-	// /volN/<uid>/.@#local/trash/<共享名>/
+	// TrashRel 是回收站相对用户目录的位置。
+	// 路径：/volN/<uid>/.@#local/trash/
 	TrashRel = ".@#local/trash"
 )
 
