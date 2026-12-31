@@ -1,6 +1,6 @@
-# Cleaner
+# Cleaner - 清理工具
 
-飞牛 fnOS 清理工具，处理应用卸载残留、跨系统垃圾文件、Docker 无用资源与回收站。
+一款专为飞牛 fnOS 开发的清理工具，清理应用卸载残留、跨系统垃圾文件、Docker 无用资源等。
 
 ## 截图
 
@@ -8,21 +8,18 @@
 
 ## 功能
 
-- **卸载残留**：扫描各存储空间的 `@appdata`、`@appmeta`、`@appconf`、`@apphome`、`@appshare`，以及 `/usr/local/apps` 与 `/var/apps`
-- **风险判定**：结合应用中心已安装清单、`app.pid`、端口占用、systemd 单元、同名 Docker 容器，给出 `safe` / `review` / `forbidden` 三级结论
-- **隔离区**：残留清理即原子 `rename` 到隔离区，可整批还原；默认保留 7 天，到期自动释放
-- **Docker**：清理已停止容器与无人引用的镜像，数据卷只展示不处理
-- **垃圾文件**：Thumbs.db、desktop.ini、.DS_Store、._*、.Spotlight-V100、.fseventsd 等
-- **空间分析**：按存储空间聚合目录体积与项目数，支持环形图、逐层下钻与取消扫描
+- **卸载残留**：扫描并清理已卸载 App 的残留文件、所属用户（组）等
+- **Docker**：清理已停止容器与无人引用的镜像
+- **跨系统遗留**：清理 Thumbs.db、desktop.ini、.DS_Store、._*、.Spotlight-V100、.fseventsd 等
+- **空间分析**：按存储空间聚合目录体积与项目数，以环形图展示
 - **定向清理**：按父目录、通配符、大小与日期范围等条件筛选文件或目录，批量移至回收站
 - **回收站**：按保留天数手动或定时清理
-- Web 界面与 CLI 共用同一套扫描、隔离逻辑，支持深浅色主题
 
 ## 安装
 
-从 [Releases](https://github.com/Mrkinte/Cleaner/releases) 下载对应架构的 `cleaner-<版本>-fnos-x64.fpk` 或 `cleaner-<版本>-fnos-arm64.fpk`，在飞牛应用中心手动安装。
+- 方案1：在飞牛`应用中心`中搜索`Cleaner - 清理工具`直接进行安装。
 
-安装后由 root 启动特权执行器 `helper`，Web 服务以专用包用户运行并只监听包目录下的 Unix Socket；扫描、删除等特权操作经本地 Socket 交给 helper，飞牛统一网关转发，仅管理员可访问。
+- 方案2：从 [Releases](https://github.com/Mrkinte/Cleaner/releases) 下载对应架构的 `cleaner-<版本>-fnos-x64.fpk` 或 `cleaner-<版本>-fnos-arm64.fpk`，在飞牛应用中心手动安装。
 
 ## 命令行
 
